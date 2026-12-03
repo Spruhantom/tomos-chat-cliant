@@ -40,8 +40,13 @@ pub fn encrypt(
     let nonce = Nonce::assume_unique_for_key(nonce_bytes);
     let aad = associated_data(id, sender_fingerprint, created_at);
     let mut ciphertext = plaintext.as_bytes().to_vec();
-    key.seal_in_place_append_tag(nonce, Aad::from(aad.as_slice()), &mut ciphertext)
-        .map_err(|_| "Could not encrypt Pear message.".to_string())?;
+    if key
+        .seal_in_place_append_tag(nonce, Aad::from(aad.as_slice()), &mut ciphertext)
+        .is_err()
+    {
+        ciphertext.zeroize();
+        return Err("Could not encrypt Pear message.".into());
+    }
     let mut payload = Vec::with_capacity(12 + ciphertext.len());
     payload.extend_from_slice(&nonce_bytes);
     payload.extend_from_slice(&ciphertext);
