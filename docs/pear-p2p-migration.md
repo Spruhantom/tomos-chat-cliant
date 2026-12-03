@@ -123,7 +123,7 @@ is intentionally versioned so Android and Linux can migrate independently.
 
 ## Current implementation status
 
-The Pear/Bare backend migration foundation is merged on `main`. The latest verified main commit has passing Android client, worker-protocol and Rust/client CI runs. This confirms automated build/test coverage for those workflows only; it does not establish physical-device interoperability or production readiness.
+The Pear/Bare backend migration foundation is merged on `main`. The desktop work is still on PR #33 and has not been merged to main. CI for the current branch is queued; passing Android/main CI does not validate the new desktop integration. Automated builds alone do not establish physical-device interoperability or production readiness.
 
 - Android now has a Bare Kit Kotlin host bridge, a Bare Pack/Bare Link build
   script, app-lifecycle worker startup, and a 4-byte length-prefixed IPC codec.
@@ -135,8 +135,10 @@ The Pear/Bare backend migration foundation is merged on `main`. The latest verif
   The shared Rust Bare Kit C-API host, typed IPC codec and GTK worker polling
   now provision the worker with the local identity and verified V3 contact
   keys, derive pairwise conversation keys and join the corresponding swarms.
-  GTK message send/receive/history wiring and a full Pear conversation cutover
-  remain outstanding; legacy Noise chat controls are still present.
+  AES-GCM message sending, replicated message-history retrieval and sender
+  fingerprint checks are now wired into the GTK chat view. Legacy Noise direct
+  connect/listen controls are disabled in this migration branch. Physical
+  replication/reconnect testing and voice/media cutover remain outstanding.
 - Windows now stores a dedicated Pear X25519 transport identity under
   Windows DPAPI (CurrentUser), validates the public/private keypair on load,
   and configures the shared Pear worker through the same Rust host and IPC
