@@ -62,6 +62,12 @@ impl PearTransportIdentity {
         &self.public_key
     }
 
+    /// Expose private key bytes only for a short-lived host-to-worker handoff.
+    /// Callers must zeroize any derived string or command buffer immediately.
+    pub fn with_secret_key<T>(&self, operation: impl FnOnce(&[u8; 32]) -> T) -> T {
+        operation(&self.private_key)
+    }
+
     pub fn derive(
         &self,
         remote_public_key: &[u8; 32],
