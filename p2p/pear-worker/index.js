@@ -271,7 +271,8 @@ async function handle (message) {
         responseBytes += entryBytes
       }
       result.reverse()
-      emit('message:list-result', { transportKey, requestId: message.requestId, messages: result })
+      const hasMore = result.length < ordered.length || byId.size >= 1000
+      emit('message:list-result', { transportKey, requestId: message.requestId, messages: result, hasMore })
       return
     }
 
