@@ -3,6 +3,7 @@ mod contact_store;
 mod pear_identity;
 mod pear_ipc;
 mod pear_protocol;
+mod pear_crypto;
 mod pear_host;
 mod peer;
 mod peer_chat;
@@ -11,12 +12,13 @@ mod qr;
 use adw::prelude::*;
 use gtk::glib;
 use pear_identity::PearTransportIdentity;
-use pear_protocol::{TrustedPeer, WorkerCommand};
+use pear_protocol::{EncryptedMessage, TrustedPeer, WorkerCommand};
 use pear_host::BareKitHost;
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tomchat_noise::identity::NoiseIdentity;
 use zeroize::Zeroize;
 
@@ -86,6 +88,8 @@ fn build_contacts(app: &adw::Application) {
     let pear_worker: Rc<RefCell<Option<BareKitHost>>> = Rc::new(RefCell::new(None));
     let pear_worker_ready = Rc::new(Cell::new(false));
     let pear_worker_configured = Rc::new(Cell::new(false));
+    let seen_pear_messages = Rc::new(RefCell::new(HashSet::<String>::new()));
+    let last_pear_history_poll = Rc::new(RefCell::new(Instant::now()));
 
     let own_card = gtk::TextView::builder()
         .editable(false)
@@ -159,7 +163,10 @@ fn build_contacts(app: &adw::Application) {
         .build();
     let connect = gtk::Button::with_label("Connect directly");
     connect.add_css_class("suggested-action");
-    let listen = gtk::Button::with_label("Listen on port 46321");
+    let listen = gtk::Button::with_label("Legacy direct listener (disabled)");
+    connect.set_label("Legacy Noise direct connection (disabled)");
+    connect.set_sensitive(false);
+    listen.set_sensitive(false);
 
     let chat_view = gtk::TextView::builder()
         .editable(false)
@@ -737,44 +744,54 @@ fn build_contacts(app: &adw::Application) {
         glib::ControlFlow::Continue
     });
 
-    let send_chat = active_chat.clone();
+    let send_worker = pear_worker.clone();
+    let send_configured = pear_worker_configured.clone();
+    let send_identity = pear_identity.clone();
+    let send_signing = signing_identity.clone();
+    let send_contacts = contacts.clone();
+    let send_picker = contact_picker.clone();
     let send_view = chat_view.clone();
     let send_input = message_input.clone();
     let send_status = status.clone();
-    send.connect_clicked(move |_| {
-        let message = send_input.text().to_string();
-        let active = send_chat.borrow();
-        let Some(chat) = active.as_ref() else {
-            send_status.set_text("Connect to a trusted peer before sending messages.");
+    let send_message_action = Rc::new(move |message: String| {
+        if !send_configured.get() {
+            send_status.set_text("Pear messaging is not ready. Create or load this device's Pear identity first.");
+            return;
+        }
+        let Some(contact) = selected_contact(&send_picker, &send_contacts.borrow()) else {
+            send_status.set_text("Select a verified V3 Pear contact before sending.");
             return;
         };
-        match chat.send(message.clone()) {
+        let Some(identity) = send_identity.borrow() else {
+            send_status.set_text("This device's Pear identity is unavailable.");
+            return;
+        };
+        let Some(signing) = send_signing.borrow() else {
+            send_status.set_text("This device's signing identity is unavailable.");
+            return;
+        };
+        let mut worker = send_worker.borrow_mut();
+        let Some(host) = worker.as_mut() else {
+            send_status.set_text("Pear worker is unavailable.");
+            return;
+        };
+        match send_pear_message(host, &identity, &signing, &contact, &message) {
             Ok(()) => {
                 append_chat_line(&send_view, "You", &message);
                 send_input.set_text("");
+                send_status.set_text("Encrypted message committed to your Pear device feed; waiting for peer replication.");
             }
-            Err(error) => send_status.set_text(&error),
+            Err(error) => send_status.set_text(&format!("Could not send Pear message: {error}")),
         }
     });
-
-    let send_chat_enter = active_chat.clone();
-    let send_view_enter = chat_view.clone();
-    let send_input_enter = message_input.clone();
-    let send_status_enter = status.clone();
+    let send_action_button = send_message_action.clone();
+    send.connect_clicked(move |_| {
+        let message = send_input.text().to_string();
+        send_action_button(message);
+    });
+    let send_action_enter = send_message_action.clone();
     message_input.connect_activate(move |entry| {
-        let message = entry.text().to_string();
-        let active = send_chat_enter.borrow();
-        let Some(chat) = active.as_ref() else {
-            send_status_enter.set_text("Connect to a trusted peer before sending messages.");
-            return;
-        };
-        match chat.send(message.clone()) {
-            Ok(()) => {
-                append_chat_line(&send_view_enter, "You", &message);
-                send_input_enter.set_text("");
-            }
-            Err(error) => send_status_enter.set_text(&error),
-        }
+        send_action_enter(entry.text().to_string());
     });
 
     if signing_identity.borrow().is_some()
@@ -804,6 +821,11 @@ fn build_contacts(app: &adw::Application) {
             let configured = pear_worker_configured.clone();
             let identity = pear_identity.clone();
             let trusted_contacts = contacts.clone();
+            let picker = contact_picker.clone();
+            let history_view = chat_view.clone();
+            let seen_messages = seen_pear_messages.clone();
+            let last_history_poll = last_pear_history_poll.clone();
+            let send_button = send.clone();
             glib::timeout_add_local(Duration::from_millis(100), move || {
                 let mut host_ref = worker.borrow_mut();
                 let Some(host) = host_ref.as_mut() else {
@@ -819,7 +841,58 @@ fn build_contacts(app: &adw::Application) {
                                 }
                                 pear_protocol::WorkerEvent::IdentityConfigured { trusted_peer_count } => {
                                     configured.set(true);
+                                    send_button.set_sensitive(true);
                                     worker_status.set_text(&format!("Pear identity configured; {trusted_peer_count} trusted contacts provisioned."));
+                                }
+                                pear_protocol::WorkerEvent::MessageListResult { transport_key, messages, .. } => {
+                                    let contact = trusted_contacts.borrow().iter().find(|contact| {
+                                        contact.pear_transport_public_key
+                                            .map(|key| hex_encode_bytes(&key) == transport_key)
+                                            .unwrap_or(false)
+                                    }).cloned();
+                                    let Some(contact) = contact else { continue; };
+                                    let Some(remote_key) = contact.pear_transport_public_key else { continue; };
+                                    let Some(local_identity) = identity.borrow().as_ref() else { continue; };
+                                    let material = match local_identity.derive(&remote_key) {
+                                        Ok(material) => material,
+                                        Err(error) => {
+                                            worker_status.set_text(&format!("Could not derive Pear history key: {error}"));
+                                            continue;
+                                        }
+                                    };
+                                    let local_fingerprint = signing_identity_fingerprint(&trusted_contacts, &contact);
+                                    let local_transport = hex_encode_bytes(local_identity.public_key());
+                                    for message in messages {
+                                        if !seen_messages.borrow_mut().insert(message.id.clone()) {
+                                            continue;
+                                        }
+                                        let expected_fingerprint = if message.writer_transport_key == local_transport {
+                                            local_fingerprint.as_str()
+                                        } else {
+                                            contact.fingerprint.as_str()
+                                        };
+                                        if message.sender_fingerprint != expected_fingerprint {
+                                            worker_status.set_text("A replicated message did not match the trusted sender fingerprint; it was not displayed.");
+                                            continue;
+                                        }
+                                        match pear_crypto::decrypt(
+                                            &material.conversation_key,
+                                            &message.ciphertext,
+                                            &message.id,
+                                            &message.sender_fingerprint,
+                                            message.created_at,
+                                        ) {
+                                            Ok(plaintext) => {
+                                                let sender = if message.writer_transport_key == local_transport {
+                                                    "You".to_string()
+                                                } else {
+                                                    contact.display_name.clone()
+                                                };
+                                                append_chat_line(&history_view, &sender, &plaintext);
+                                            }
+                                            Err(error) => worker_status.set_text(&format!("Could not decrypt replicated Pear message: {error}")),
+                                        }
+                                    }
                                 }
                                 pear_protocol::WorkerEvent::BackendError { message }
                                 | pear_protocol::WorkerEvent::BackendFatal { message } => {
@@ -834,11 +907,23 @@ fn build_contacts(app: &adw::Application) {
                 if ready.get() && !configured.get() {
                     if let Some(identity) = identity.borrow().as_ref() {
                         match configure_pear_worker(host, identity, &trusted_contacts.borrow()) {
-                            Ok(()) => {
-                                configured.set(true);
-                                worker_status.set_text("Pear identity and verified contacts sent to the worker; waiting for confirmation…");
-                            },
+                            Ok(()) => worker_status.set_text("Pear identity and verified contacts sent to the worker; waiting for confirmation…"),
                             Err(error) => worker_status.set_text(&format!("Could not configure Pear worker: {error}")),
+                        }
+                    }
+                }
+                if configured.get() && last_history_poll.borrow().elapsed() >= Duration::from_secs(1) {
+                    if let Some(contact) = selected_contact(&picker, &trusted_contacts.borrow()) {
+                        if let Some(remote_key) = contact.pear_transport_public_key {
+                            let command = WorkerCommand::ListMessages {
+                                transport_key: hex_encode_bytes(&remote_key),
+                                request_id: new_message_id(),
+                            };
+                            if let Err(error) = host.send(&command) {
+                                worker_status.set_text(&format!("Could not refresh Pear message history: {error}"));
+                            } else {
+                                *last_history_poll.borrow_mut() = Instant::now();
+                            }
                         }
                     }
                 }
@@ -849,6 +934,64 @@ fn build_contacts(app: &adw::Application) {
     }
 
     window.present();
+}
+
+fn send_pear_message(
+    host: &mut BareKitHost,
+    identity: &PearTransportIdentity,
+    signing: &contact_card::SigningIdentity,
+    contact: &contact_card::ContactCard,
+    plaintext: &str,
+) -> Result<(), String> {
+    let remote_key = contact.pear_transport_public_key
+        .ok_or_else(|| "Selected contact has no signed Pear transport key.".to_string())?;
+    let material = identity.derive(&remote_key)
+        .map_err(|error| format!("Could not derive Pear conversation key: {error}"))?;
+    let id = new_message_id();
+    let created_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "System clock is before the Unix epoch.".to_string())?
+        .as_millis() as u64;
+    let sender_fingerprint = signing.fingerprint();
+    let ciphertext = pear_crypto::encrypt(
+        &material.conversation_key,
+        plaintext,
+        &id,
+        &sender_fingerprint,
+        created_at,
+    )?;
+    let command = WorkerCommand::AppendMessage {
+        transport_key: hex_encode_bytes(&remote_key),
+        message: EncryptedMessage {
+            id,
+            ciphertext,
+            sender_fingerprint,
+            created_at,
+        },
+    };
+    host.send(&command)
+}
+
+fn new_message_id() -> String {
+    let mut bytes = [0u8; 16];
+    ring::rand::SystemRandom::new()
+        .fill(&mut bytes)
+        .expect("secure random generator unavailable");
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let raw = hex_encode_bytes(&bytes);
+    format!("{}-{}-{}-{}-{}",
+        &raw[0..8], &raw[8..12], &raw[12..16], &raw[16..20], &raw[20..32])
+}
+
+fn signing_identity_fingerprint(
+    _contacts: &[contact_card::ContactCard],
+    _contact: &contact_card::ContactCard,
+) -> String {
+    // The local sender fingerprint is read from the local signing identity
+    // by the send path. Message-list rendering only labels local writer feeds
+    // as "You"; remote messages must match the selected contact fingerprint.
+    String::new()
 }
 
 fn configure_pear_worker(
