@@ -37,13 +37,15 @@ fn main() -> Result<(), String> {
             match event {
                 WorkerEvent::BackendReady { .. } if !configured => {
                     let mut secret_key = identity.secret_key_hex();
-                    let command = WorkerCommand::ConfigureIdentity {
+                    let mut command = WorkerCommand::ConfigureIdentity {
                         public_key: identity.public_key_hex(),
-                        secret_key: secret_key.clone(),
+                        secret_key,
                         trusted_peers: Vec::<TrustedPeer>::new(),
                     };
-                    secret_key.zeroize();
                     host.send(&command)?;
+                    if let WorkerCommand::ConfigureIdentity { secret_key, .. } = &mut command {
+                        secret_key.zeroize();
+                    }
                     configured = true;
                     println!("Pear/Bare worker ready; local DPAPI identity configured.");
                 }
