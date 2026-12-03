@@ -11,6 +11,7 @@ mod qr;
 use adw::prelude::*;
 use gtk::glib;
 use pear_identity::PearTransportIdentity;
+use pear_host::BareKitHost;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc;
