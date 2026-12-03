@@ -2,7 +2,7 @@
 
 ## Current phase — Pear/Bare migration and cross-platform validation
 
-The Pear/Bare P2P backend is the sole target architecture on `main`. Android has an embedded Bare Kit host and Pear-backed encrypted chat path. The desktop integration branch now provisions the Linux worker with Secret Service identity and verified contact keys, and adds a Windows DPAPI-protected Pear identity/bootstrap. The Linux GTK conversation UI and Windows signed-contact/native UI cutovers remain outstanding. Keep the project experimental until the release gates below are demonstrated.
+The Pear/Bare P2P backend is the sole target architecture on `main`. Android has an embedded Bare Kit host and Pear-backed encrypted chat path. The desktop integration branch now provisions the Linux worker with Secret Service identity and verified contact keys, sends AES-GCM encrypted messages and retrieves replicated history. Windows has a DPAPI-protected Pear identity/bootstrap. Linux real-device replication validation and Windows signed-contact/native UI cutover remain outstanding. Keep the project experimental until the release gates below are demonstrated.
 
 ### Completed on main
 - [x] Native Android Kotlin/Jetpack Compose client foundation.
@@ -38,10 +38,10 @@ The Pear/Bare P2P backend is the sole target architecture on `main`. Android has
 - Native Rust GTK4/libadwaita application.
 - Secret Service/keyring-backed Pear identity and trusted contacts.
 - Bare Kit C API embedded behind a small Rust FFI boundary.
-- Shared IPC framing, worker lifecycle, verified contact key derivation and worker provisioning; GTK conversation UI cutover remains outstanding.
+- Shared IPC framing, worker lifecycle, verified contact key derivation, swarm joins, AES-GCM message sending and replicated-history display. Physical-device replication/reconnect validation remains outstanding.
 
 ### Windows
-- Native Rust host bootstrap, DPAPI-protected Pear X25519 transport identity and shared Bare Kit worker startup.
+- Native Rust console host bootstrap, DPAPI-protected Pear X25519 transport identity and shared Bare Kit worker startup.
 - Signed V3 contact-card signing/verification, DPAPI trusted-contact storage and the native conversation UI remain outstanding; the earlier Noise-based prototype is not the final backend.
 
 ### Shared P2P worker
