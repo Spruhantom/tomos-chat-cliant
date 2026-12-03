@@ -779,7 +779,7 @@ fn build_contacts(app: &adw::Application) {
             send_status.set_text("Pear worker is unavailable.");
             return;
         };
-        match send_pear_message(host, &identity, &signing, &contact, &message) {
+        match send_pear_message(host, identity, signing, &contact, &message) {
             Ok(()) => {
                 append_chat_line(&send_view, "You", &message);
                 send_input.set_text("");
