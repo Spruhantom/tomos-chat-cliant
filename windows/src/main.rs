@@ -48,7 +48,7 @@ fn main() -> Result<(), String> {
                     }
                     send_result?;
                     configured = true;
-                    println!("Pear/Bare worker ready; local DPAPI identity configured.");
+                    println!("Pear/Bare worker ready; DPAPI identity sent; awaiting worker confirmation.");
                 }
                 WorkerEvent::IdentityConfigured { trusted_peer_count } => {
                     println!("Identity configured; {trusted_peer_count} trusted peers loaded.");
