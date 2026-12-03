@@ -185,23 +185,28 @@ impl BareKitHost {
 
     fn flush_pending(&mut self) -> Result<(), String> {
         loop {
-            let Some(front) = self.pending_writes.front_mut() else {
-                return Ok(());
+            let (data, remaining_len) = match self.pending_writes.front() {
+                Some(front) => (
+                    front.bytes[front.offset..].as_ptr(),
+                    front.bytes.len() - front.offset,
+                ),
+                None => return Ok(()),
             };
-            let remaining = &front.bytes[front.offset..];
-            let written = unsafe {
-                (self.ipc_write)(self.ipc, remaining.as_ptr().cast(), remaining.len())
-            };
+            let written = unsafe { (self.ipc_write)(self.ipc, data.cast(), remaining_len) };
             if written > 0 {
                 let accepted = written as usize;
-                if accepted > remaining.len() {
+                if accepted > remaining_len {
                     self.pending_writes.clear();
                     self.pending_bytes = 0;
                     return Err("Bare Kit reported an invalid IPC write length.".into());
                 }
-                front.offset += accepted;
+                let complete = {
+                    let front = self.pending_writes.front_mut().expect("front write exists");
+                    front.offset += accepted;
+                    front.offset == front.bytes.len()
+                };
                 self.pending_bytes = self.pending_bytes.saturating_sub(accepted);
-                if front.offset == front.bytes.len() {
+                if complete {
                     self.pending_writes.pop_front();
                 }
             } else if written == IPC_WOULD_BLOCK {
