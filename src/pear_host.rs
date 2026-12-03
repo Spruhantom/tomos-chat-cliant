@@ -235,7 +235,7 @@ impl BareKitHost {
             } else if read == IPC_WOULD_BLOCK {
                 break;
             } else if read == 0 {
-                break;
+                return Err("Pear worker IPC reached end-of-stream.".into());
             } else {
                 return Err("Pear worker IPC read failed.".into());
             }
