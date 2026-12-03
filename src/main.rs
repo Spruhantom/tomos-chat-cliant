@@ -11,8 +11,9 @@ mod qr;
 use adw::prelude::*;
 use gtk::glib;
 use pear_identity::PearTransportIdentity;
+use pear_protocol::{TrustedPeer, WorkerCommand};
 use pear_host::BareKitHost;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -82,6 +83,9 @@ fn build_contacts(app: &adw::Application) {
         ),
     };
     let contacts = Rc::new(RefCell::new(initial_contacts));
+    let pear_worker: Rc<RefCell<Option<BareKitHost>>> = Rc::new(RefCell::new(None));
+    let pear_worker_ready = Rc::new(Cell::new(false));
+    let pear_worker_configured = Rc::new(Cell::new(false));
 
     let own_card = gtk::TextView::builder()
         .editable(false)
@@ -519,6 +523,8 @@ fn build_contacts(app: &adw::Application) {
     let status_for_import = status.clone();
     let confirm_for_import = fingerprint_confirm.clone();
     let pear_for_import = pear_identity.clone();
+    let worker_for_import = pear_worker.clone();
+    let worker_configured_for_import = pear_worker_configured.clone();
     import_contact.connect_clicked(move |_| {
         if !confirm_for_import.is_active() {
             status_for_import.set_text("Check the contact fingerprint with the person before trusting this identity.");
@@ -556,6 +562,18 @@ fn build_contacts(app: &adw::Application) {
             Ok(updated) => {
                 *import_contacts.borrow_mut() = updated;
                 populate_contact_picker(&picker_for_import, &import_contacts.borrow());
+                if worker_configured_for_import.get() {
+                    if let (Some(worker), Some(local), Some(contact)) = (
+                        worker_for_import.borrow_mut().as_mut(),
+                        pear_for_import.borrow().as_ref(),
+                        import_contacts.borrow().last(),
+                    ) {
+                        if let Err(error) = trust_pear_contact(worker, local, contact) {
+                            status_for_import.set_text(&format!("Contact saved, but Pear worker trust update failed: {error}"));
+                            return;
+                        }
+                    }
+                }
                 buffer.set_text("");
                 confirm_for_import.set_active(false);
                 status_for_import.set_text("Contact signature verified and saved. Pear messaging requires a V3 card with a signed Pear transport key.");
@@ -568,14 +586,28 @@ fn build_contacts(app: &adw::Application) {
     let remove_contacts = contacts.clone();
     let remove_picker = contact_picker.clone();
     let remove_status = status.clone();
+    let worker_for_remove = pear_worker.clone();
+    let worker_configured_for_remove = pear_worker_configured.clone();
     remove_contact.connect_clicked(move |_| {
         let Some(contact) = selected_contact(&remove_picker, &remove_contacts.borrow()) else {
             remove_status.set_text("Select a trusted V2 contact to remove.");
             return;
         };
+        let removed_transport_key = contact.pear_transport_public_key.map(|key| hex_encode_bytes(&key));
         match remove_store.remove(&contact.fingerprint) {
             Ok(updated) => {
                 *remove_contacts.borrow_mut() = updated;
+                if worker_configured_for_remove.get() {
+                    if let (Some(worker), Some(transport_key)) = (
+                        worker_for_remove.borrow_mut().as_mut(),
+                        removed_transport_key,
+                    ) {
+                        if let Err(error) = worker.send(&WorkerCommand::UntrustPeer { transport_key }) {
+                            remove_status.set_text(&format!("Contact removed locally, but Pear worker update failed: {error}"));
+                            return;
+                        }
+                    }
+                }
                 populate_contact_picker(&remove_picker, &remove_contacts.borrow());
                 remove_status.set_text("Trusted contact removed from this device.");
             }
@@ -760,32 +792,132 @@ fn build_contacts(app: &adw::Application) {
         ));
     }
 
-    // Start the shared Pear worker when the packaged Bare Kit runtime and
-    // desktop bundle are available. This is an integration milestone only:
-    // the legacy chat controls remain unchanged until Pear identity/key
-    // provisioning and conversation UI cutover are complete.
-    if let Ok(host) = BareKitHost::start_from_environment() {
-        let host = Rc::new(RefCell::new(host));
-        let worker_status = status.clone();
-        glib::timeout_add_local(Duration::from_millis(100), move || {
-            match host.borrow_mut().poll_events() {
-                Ok(events) => {
-                    for event in events {
-                        match event {
-                            pear_protocol::WorkerEvent::BackendReady { .. } => worker_status.set_text(
-                                "Pear/Bare worker is running. Secure identity provisioning and GTK chat cutover are still in progress."
-                            ),
-                            other => worker_status.set_text(&format!("Pear worker: {other:?}")),
+    // Start the shared Pear worker and provision it only after the worker reports
+    // readiness. Identity and trusted-peer keys remain owned by the native host.
+    match BareKitHost::start_from_environment() {
+        Ok(host) => {
+            *pear_worker.borrow_mut() = Some(host);
+            let worker_status = status.clone();
+            let worker = pear_worker.clone();
+            let ready = pear_worker_ready.clone();
+            let configured = pear_worker_configured.clone();
+            let identity = pear_identity.clone();
+            let trusted_contacts = contacts.clone();
+            glib::timeout_add_local(Duration::from_millis(100), move || {
+                let mut host_ref = worker.borrow_mut();
+                let Some(host) = host_ref.as_mut() else {
+                    return glib::ControlFlow::Continue;
+                };
+                match host.poll_events() {
+                    Ok(events) => {
+                        for event in events {
+                            match event {
+                                pear_protocol::WorkerEvent::BackendReady { .. } => {
+                                    ready.set(true);
+                                    worker_status.set_text("Pear/Bare worker ready; waiting for a local Pear identity.");
+                                }
+                                pear_protocol::WorkerEvent::IdentityConfigured { trusted_peer_count } => {
+                                    configured.set(true);
+                                    worker_status.set_text(&format!("Pear identity configured; {trusted_peer_count} trusted contacts provisioned."));
+                                }
+                                pear_protocol::WorkerEvent::BackendError { message }
+                                | pear_protocol::WorkerEvent::BackendFatal { message } => {
+                                    worker_status.set_text(&format!("Pear worker error: {message}"));
+                                }
+                                other => worker_status.set_text(&format!("Pear worker: {other:?}")),
+                            }
+                        }
+                    }
+                    Err(error) => worker_status.set_text(&format!("Pear worker IPC error: {error}")),
+                }
+                if ready.get() && !configured.get() {
+                    if let Some(identity) = identity.borrow().as_ref() {
+                        match configure_pear_worker(host, identity, &trusted_contacts.borrow()) {
+                            Ok(()) => worker_status.set_text("Sending Pear identity and verified contacts to the worker…"),
+                            Err(error) => worker_status.set_text(&format!("Could not configure Pear worker: {error}")),
                         }
                     }
                 }
-                Err(error) => worker_status.set_text(&format!("Pear worker IPC error: {error}")),
-            }
-            glib::ControlFlow::Continue
-        });
+                glib::ControlFlow::Continue
+            });
+        }
+        Err(error) => status.set_text(&format!("Pear worker unavailable: {error}. The native contact UI remains available.")),
     }
 
     window.present();
+}
+
+fn configure_pear_worker(
+    host: &mut BareKitHost,
+    identity: &PearTransportIdentity,
+    contacts: &[contact_card::ContactCard],
+) -> Result<(), String> {
+    let mut trusted_peers = Vec::new();
+    let mut topics = Vec::new();
+    for contact in contacts {
+        let Some(remote_key) = contact.pear_transport_public_key else {
+            continue;
+        };
+        let material = identity.derive(&remote_key).map_err(|error| {
+            format!("Could not derive Pear conversation key for {}: {error}", contact.display_name)
+        })?;
+        trusted_peers.push(TrustedPeer {
+            transport_key: hex_encode_bytes(&remote_key),
+            conversation_key: hex_encode_bytes(&material.conversation_key),
+        });
+        topics.push(hex_encode_bytes(material.discovery_topic()));
+    }
+    let mut secret_key = identity.with_secret_key(hex_encode_bytes);
+    let mut command = WorkerCommand::ConfigureIdentity {
+        public_key: hex_encode_bytes(identity.public_key()),
+        secret_key: std::mem::take(&mut secret_key),
+        trusted_peers,
+    };
+    let send_result = host.send(&command);
+    secret_key.zeroize();
+    if let WorkerCommand::ConfigureIdentity { secret_key, trusted_peers, .. } = &mut command {
+        secret_key.zeroize();
+        for peer in trusted_peers {
+            peer.conversation_key.zeroize();
+        }
+    }
+    send_result?;
+    for topic in topics {
+        host.send(&WorkerCommand::JoinSwarm { topic })?;
+    }
+    Ok(())
+}
+
+fn trust_pear_contact(
+    host: &mut BareKitHost,
+    identity: &PearTransportIdentity,
+    contact: &contact_card::ContactCard,
+) -> Result<(), String> {
+    let remote_key = contact.pear_transport_public_key.ok_or_else(|| {
+        "This contact has no signed Pear transport key.".to_string()
+    })?;
+    let material = identity.derive(&remote_key)
+        .map_err(|error| format!("Could not derive trusted conversation key: {error}"))?;
+    let mut peer = TrustedPeer {
+        transport_key: hex_encode_bytes(&remote_key),
+        conversation_key: hex_encode_bytes(&material.conversation_key),
+    };
+    let result = host.send(&WorkerCommand::TrustPeer(peer.clone()));
+    peer.conversation_key.zeroize();
+    result?;
+    host.send(&WorkerCommand::JoinSwarm {
+        topic: hex_encode_bytes(material.discovery_topic()),
+    })
+}
+
+fn hex_encode_bytes(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        output.push(DIGITS[(byte >> 4) as usize] as char);
+        output.push(DIGITS[(byte & 0x0f) as usize] as char);
+    }
+    output
 }
 
 fn heading(text: &str) -> gtk::Label {
