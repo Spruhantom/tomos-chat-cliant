@@ -91,23 +91,35 @@ async function boot () {
 
 function configureIdentity (message) {
   if (swarm) throw new Error('TomChat Pear identity is already configured')
-  const publicKey = decodeKey(message.publicKey, 'Local public key')
-  const secretKey = decodeKey(message.secretKey, 'Local secret key')
-  // The IPC command object is no longer needed once its bytes are decoded.
-  message.secretKey = ''
   if (!Array.isArray(message.trustedPeers) || message.trustedPeers.length > 10000) {
+    message.secretKey = ''
     throw new Error('Trusted peer list is invalid')
+  }
+
+  const publicKey = decodeKey(message.publicKey, 'Local public key')
+  const encodedSecretKey = message.secretKey
+  message.secretKey = ''
+  const secretKey = decodeKey(encodedSecretKey, 'Local secret key')
+  const decodedPeers = []
+  try {
+    for (const peer of message.trustedPeers) {
+      if (!peer || typeof peer !== 'object') throw new Error('Trusted peer entry is invalid')
+      const remoteKey = decodeKey(peer.transportKey, 'Trusted peer key')
+      const conversationKey = decodeKey(peer.conversationKey, 'Conversation key')
+      peer.transportKey = ''
+      peer.conversationKey = ''
+      decodedPeers.push([remoteKey.toString('hex'), conversationKey])
+    }
+  } catch (error) {
+    secretKey.fill(0)
+    for (const [, conversationKey] of decodedPeers) conversationKey.fill(0)
+    throw error
   }
 
   localPublicKey = publicKey
   localSecretKey = secretKey
-  for (const peer of message.trustedPeers) {
-    if (!peer || typeof peer !== 'object') throw new Error('Trusted peer entry is invalid')
-    const remoteKey = decodeKey(peer.transportKey, 'Trusted peer key')
-    const conversationKey = decodeKey(peer.conversationKey, 'Conversation key')
-    peer.transportKey = ''
-    peer.conversationKey = ''
-    trustedPeers.set(remoteKey.toString('hex'), conversationKey)
+  for (const [transportKey, conversationKey] of decodedPeers) {
+    trustedPeers.set(transportKey, conversationKey)
   }
 
   // The local secret key and pairwise conversation keys are supplied from
