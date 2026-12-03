@@ -308,6 +308,7 @@ async function shutdown () {
     if (swarm) await swarm.destroy()
   } finally {
     try {
+      await Promise.allSettled([...openingConversations.values()])
       await Promise.all([...conversations.values()].map(({ store }) => store.close()))
     } finally {
       conversations.clear()
