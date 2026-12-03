@@ -563,14 +563,15 @@ fn build_contacts(app: &adw::Application) {
                 *import_contacts.borrow_mut() = updated;
                 populate_contact_picker(&picker_for_import, &import_contacts.borrow());
                 if worker_configured_for_import.get() {
-                    if let (Some(worker), Some(local), Some(contact)) = (
-                        worker_for_import.borrow_mut().as_mut(),
-                        pear_for_import.borrow().as_ref(),
-                        import_contacts.borrow().last(),
-                    ) {
-                        if let Err(error) = trust_pear_contact(worker, local, contact) {
-                            status_for_import.set_text(&format!("Contact saved, but Pear worker trust update failed: {error}"));
-                            return;
+                    if parsed_card.pear_transport_public_key.is_some() {
+                        if let (Some(worker), Some(local)) = (
+                            worker_for_import.borrow_mut().as_mut(),
+                            pear_for_import.borrow().as_ref(),
+                        ) {
+                            if let Err(error) = trust_pear_contact(worker, local, &parsed_card) {
+                                status_for_import.set_text(&format!("Contact saved, but Pear worker trust update failed: {error}"));
+                                return;
+                            }
                         }
                     }
                 }
@@ -833,7 +834,10 @@ fn build_contacts(app: &adw::Application) {
                 if ready.get() && !configured.get() {
                     if let Some(identity) = identity.borrow().as_ref() {
                         match configure_pear_worker(host, identity, &trusted_contacts.borrow()) {
-                            Ok(()) => worker_status.set_text("Sending Pear identity and verified contacts to the worker…"),
+                            Ok(()) => {
+                                configured.set(true);
+                                worker_status.set_text("Pear identity and verified contacts sent to the worker; waiting for confirmation…");
+                            },
                             Err(error) => worker_status.set_text(&format!("Could not configure Pear worker: {error}")),
                         }
                     }
@@ -902,8 +906,11 @@ fn trust_pear_contact(
         transport_key: hex_encode_bytes(&remote_key),
         conversation_key: hex_encode_bytes(&material.conversation_key),
     };
-    let result = host.send(&WorkerCommand::TrustPeer(peer.clone()));
-    peer.conversation_key.zeroize();
+    let mut command = WorkerCommand::TrustPeer(peer);
+    let result = host.send(&command);
+    if let WorkerCommand::TrustPeer(peer) = &mut command {
+        peer.conversation_key.zeroize();
+    }
     result?;
     host.send(&WorkerCommand::JoinSwarm {
         topic: hex_encode_bytes(material.discovery_topic()),
