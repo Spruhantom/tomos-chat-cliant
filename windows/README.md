@@ -1,50 +1,56 @@
-# TomChat for Windows
+# TomChat Windows Pear host
 
-This is the native Windows desktop client, implemented in Rust using Win32 APIs through `windows-sys`. It is not a browser wrapper, Electron application, or Linux compatibility layer.
+The Windows project is currently a native Rust host bootstrap for the shared Pear/Bare worker. It is not yet the finished messaging UI.
 
-## Pear/Bare migration status
+## Pear identity
 
-The target P2P backend is the same shared Pear/Bare worker used by Android and Linux. The Windows crate now imports the shared Rust IPC framing codec, typed worker protocol and Bare Kit C-API host from the repository's `src/` modules. The host loads the Bare Kit 3.x shared library at runtime and starts a host-native worker bundle.
+The Windows host stores a dedicated X25519 Pear transport identity in:
 
-This is host/runtime groundwork, not a completed Windows chat client. The following work remains:
+`%LOCALAPPDATA%\TomChat\pear-transport.dpapi`
 
-- Package and sign the Bare Kit runtime and Windows-native Pear worker bundle with the application.
-- Migrate Windows identity storage from the legacy Noise key bundle to DPAPI-protected Pear X25519 transport identity plus P-256 signing identity.
-- Generate, verify, import and explicitly trust signed V3 contact cards binding the Pear transport key.
-- Provision trusted peer keys and pairwise conversation keys to the worker only after fingerprint verification.
-- Replace the legacy Noise TCP UI path with the shared Pear worker command/event protocol.
-- Add message history, replication, reconnection and multi-device acceptance tests.
-- Migrate voice/video and other real-time media after the message transport is stable.
+The file is protected using Windows DPAPI with CurrentUser scope and application-specific optional entropy. The host validates the stored public key against the private key on load and refuses to overwrite an existing identity.
 
-The host fails closed if the Bare Kit library or worker bundle is unavailable. It does not silently fall back to Noise. No central messaging server, hosted relay, push gateway or central message store is introduced.
-
-## Build
-
-Requirements: Rust stable and the MSVC C++ build tools / Windows SDK. For Pear worker packaging, install Node.js 22+ and npm. The packaged app must ship a compatible Bare Kit 3.x runtime DLL and the worker bundle.
-
-From the repository root on Windows:
+Create a new identity explicitly:
 
 ```powershell
-cargo check --manifest-path windows/Cargo.toml
-cargo test --manifest-path windows/Cargo.toml
-cargo build --release --manifest-path windows/Cargo.toml
+cargo run --release --manifest-path windows/Cargo.toml -- --create-pear-identity
 ```
 
-Build the worker bundle from `p2p/pear-worker` with:
+On subsequent runs, omit the creation flag to load the existing identity.
+
+## Bare Kit worker
+
+The Windows host imports the shared Rust Bare Kit C-API host, IPC frame codec and typed Pear worker protocol from the repository's `src/` directory. It waits for `backend:ready`, then supplies the DPAPI-protected local identity to the worker. The private identity is not printed to the console.
+
+Requirements:
+
+- Rust stable and the MSVC C++ build tools / Windows SDK
+- Node.js 22+ and npm for packaging the worker
+- A compatible Bare Kit 3.x runtime DLL and a Windows-native worker bundle
+
+Build the worker bundle from `p2p/pear-worker`:
 
 ```powershell
 npm install
 npx bare-pack --out dist/pear-worker.bundle index.js
 ```
 
+Build and test the Windows host:
+
+```powershell
+cargo test --manifest-path windows/Cargo.toml
+cargo build --release --manifest-path windows/Cargo.toml
+```
+
 Set `BARE_KIT_LIBRARY` to the full path of the Bare Kit DLL and `TOMCHAT_PEAR_WORKER_BUNDLE` to the generated bundle when running from a development checkout.
 
-## Architecture constraints
+## Remaining Windows work
 
-- Use the shared Pear/Bare worker and versioned IPC protocol on every desktop/mobile client.
-- Keep Windows private identity material protected by DPAPI (CurrentUser scope); never store private keys in plaintext files or logs.
-- The native host is authoritative for signed contact verification and key provisioning. The worker must never trust a peer solely because it knows a swarm topic.
-- Keep P2P best-effort and decentralised. Do not add an application server, TURN relay, hosted discovery, push gateway, central directory or hosted message store.
-- Do not ship the legacy Noise path as a fallback after Pear cutover.
+- Add P-256 signing identity storage protected by DPAPI.
+- Implement signed V3 contact-card creation, verification and fingerprint confirmation.
+- Store trusted contacts and pairwise Pear conversation keys securely.
+- Add a native Windows conversation UI wired to the shared worker protocol.
+- Add message history, replication, reconnect and Android/Linux interoperability tests.
+- Package and sign Bare Kit, the worker bundle and required native addons.
 
-See [the Pear P2P migration plan](../docs/pear-p2p-migration.md) and [the project roadmap](../docs/roadmap.md).
+The host fails closed if Bare Kit or the worker bundle is unavailable. It does not fall back to the legacy Noise transport. No central messaging server, hosted relay, push gateway or hosted message store is introduced.
