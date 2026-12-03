@@ -9,6 +9,7 @@ use crate::pear_protocol::{decode_events, WorkerCommand, WorkerEvent};
 use libloading::Library;
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -19,6 +20,8 @@ type IpcCreate = unsafe extern "C" fn(*mut c_void, *mut *mut c_void) -> c_int;
 type IpcDestroy = unsafe extern "C" fn(*mut c_void);
 type IpcRead = unsafe extern "C" fn(*mut c_void, *mut c_void, usize) -> c_int;
 type IpcWrite = unsafe extern "C" fn(*mut c_void, *const c_void, usize) -> c_int;
+type WorkletExitCallback = unsafe extern "C" fn(c_int, *mut c_void);
+type WorkletOnExit = unsafe extern "C" fn(*mut c_void, Option<WorkletExitCallback>, *mut c_void) -> c_int;
 
 const IPC_WOULD_BLOCK: c_int = -1;
 const IPC_ERROR: c_int = -2;
@@ -33,6 +36,7 @@ pub struct BareKitHost {
     ipc_destroy: IpcDestroy,
     ipc_read: IpcRead,
     ipc_write: IpcWrite,
+    exit_state: Arc<(Mutex<bool>, Condvar)>,
     decoder: FrameDecoder,
 }
 
@@ -67,6 +71,8 @@ impl BareKitHost {
                 .map_err(|error| format!("Bare Kit is missing bare_ipc_read: {error}"))?;
             let ipc_write: IpcWrite = *library.get(b"bare_ipc_write\0")
                 .map_err(|error| format!("Bare Kit is missing bare_ipc_write: {error}"))?;
+            let worklet_on_exit: WorkletOnExit = *library.get(b"bare_worklet_on_exit\0")
+                .map_err(|error| format!("Bare Kit is missing bare_worklet_on_exit: {error}"))?;
 
             let mut worklet = std::ptr::null_mut();
             check_status(worklet_create(std::ptr::null(), &mut worklet), "create Bare worklet")?;
@@ -85,8 +91,24 @@ impl BareKitHost {
                 return Err("Bare Kit returned an empty IPC handle.".into());
             }
 
+            // Keep Bare Kit loaded until the asynchronous worklet teardown callback
+            // has fired. bare_worklet_destroy() itself is deliberately non-blocking.
+            let exit_state = Arc::new((Mutex::new(false), Condvar::new()));
+            let callback_state = Arc::into_raw(exit_state.clone()) as *mut c_void;
+            if let Err(error) = check_status(
+                worklet_on_exit(worklet, Some(worklet_exit_callback), callback_state),
+                "register Bare worklet exit callback",
+            ) {
+                drop(Arc::from_raw(callback_state as *const (Mutex<bool>, Condvar)));
+                ipc_destroy(ipc);
+                worklet_destroy(worklet);
+                return Err(error);
+            }
+
             let start_status = worklet_start(worklet, filename.as_ptr(), std::ptr::null(), 0, 1, argv.as_ptr());
             if let Err(error) = check_status(start_status, "start Pear worker") {
+                let _ = worklet_on_exit(worklet, None, std::ptr::null_mut());
+                drop(Arc::from_raw(callback_state as *const (Mutex<bool>, Condvar)));
                 ipc_destroy(ipc);
                 worklet_destroy(worklet);
                 return Err(error);
@@ -100,6 +122,7 @@ impl BareKitHost {
                 ipc_destroy,
                 ipc_read,
                 ipc_write,
+                exit_state,
                 decoder: FrameDecoder::new(),
             })
         }
@@ -178,7 +201,21 @@ impl Drop for BareKitHost {
             (self.ipc_destroy)(self.ipc);
             (self.worklet_destroy)(self.worklet);
         }
+        // Do not unload Bare Kit while its worklet thread is still tearing down.
+        let (lock, wake) = &*self.exit_state;
+        let mut exited = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        while !*exited {
+            exited = wake.wait(exited).unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
     }
+}
+
+unsafe extern "C" fn worklet_exit_callback(_exit_code: c_int, data: *mut c_void) {
+    let state = Arc::<(Mutex<bool>, Condvar)>::from_raw(data as *const (Mutex<bool>, Condvar));
+    let (lock, wake) = &*state;
+    let mut exited = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *exited = true;
+    wake.notify_all();
 }
 
 fn check_status(status: c_int, action: &str) -> Result<(), String> {
