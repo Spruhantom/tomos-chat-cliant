@@ -132,15 +132,17 @@ The Pear/Bare backend migration foundation is merged on `main`. The latest verif
   Android chat screen through AES-256-GCM ciphertext in the replicated feeds.
 - Linux creates and stores a separate Pear X25519 identity in Secret Service,
   derives pairwise HKDF material, and reads/writes signed V3 contact cards.
-  The shared Rust Bare Kit C-API host, typed IPC codec and GTK worker-start/event
-  polling are implemented as an integration foundation. The GTK UI still needs
-  Pear identity/key provisioning and message/history command/event wiring; the
-  legacy Noise chat controls have not yet been cut over.
-- Windows has a native Win32 shell and DPAPI storage for its legacy identity.
-  It now imports the same Rust Bare Kit host, IPC codec and worker protocol, and
-  starts the shared worker when a Windows Bare Kit DLL and worker bundle are
-  available. DPAPI-backed Pear identity, signed V3 contact-card migration,
-  trusted-peer provisioning and conversation UI cutover remain outstanding.
+  The shared Rust Bare Kit C-API host, typed IPC codec and GTK worker polling
+  now provision the worker with the local identity and verified V3 contact
+  keys, derive pairwise conversation keys and join the corresponding swarms.
+  GTK message send/receive/history wiring and a full Pear conversation cutover
+  remain outstanding; legacy Noise chat controls are still present.
+- Windows now stores a dedicated Pear X25519 transport identity under
+  Windows DPAPI (CurrentUser), validates the public/private keypair on load,
+  and configures the shared Pear worker through the same Rust host and IPC
+  protocol. Windows signed V3 contact-card signing/verification, protected
+  trusted-contact storage and native conversation UI are still outstanding.
+  The current Windows host is a console bootstrap, not the finished GUI.
 - Desktop packaging must ship a compatible Bare Kit 3.x shared library, the
   platform-native worker bundle and all native addons. The host deliberately
   fails to start if either runtime or bundle is missing; the final Pear-only
