@@ -42,10 +42,11 @@ fn main() -> Result<(), String> {
                         secret_key,
                         trusted_peers: Vec::<TrustedPeer>::new(),
                     };
-                    host.send(&command)?;
+                    let send_result = host.send(&command);
                     if let WorkerCommand::ConfigureIdentity { secret_key, .. } = &mut command {
                         secret_key.zeroize();
                     }
+                    send_result?;
                     configured = true;
                     println!("Pear/Bare worker ready; local DPAPI identity configured.");
                 }
