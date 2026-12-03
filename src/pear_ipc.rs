@@ -24,8 +24,8 @@ pub fn encode_frame(
     }
     let body_result = serde_json::to_vec(&message);
     zeroize_json_strings(&mut message);
-    let mut body = body_result
-        .map_err(|error| format!("Could not encode Pear worker message: {error}"))?;
+    let mut body =
+        body_result.map_err(|error| format!("Could not encode Pear worker message: {error}"))?;
     if body.is_empty() || body.len() > MAX_FRAME_BYTES {
         body.zeroize();
         return Err("Pear worker frame exceeds the 64 KiB limit".to_string());
