@@ -203,14 +203,14 @@ async function handle (message) {
         try { await opening } catch {}
       }
       const conversation = conversations.get(transportKey)
-      if (conversation) {
-        await conversation.store.close()
-        conversations.delete(transportKey)
+      try {
+        if (conversation) await conversation.store.close()
+      } finally {
+        if (conversation) conversations.delete(transportKey)
+        const conversationKey = trustedPeers.get(transportKey)
+        if (conversationKey) conversationKey.fill(0)
+        trustedPeers.delete(transportKey)
       }
-
-      const conversationKey = trustedPeers.get(transportKey)
-      if (conversationKey) conversationKey.fill(0)
-      trustedPeers.delete(transportKey)
       emit('peer:trust-removed', { transportKey })
       return
     }
