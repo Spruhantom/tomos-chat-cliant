@@ -2,6 +2,7 @@
 //! This codec is independent of the Bare Kit process lifecycle and FFI host.
 
 use serde_json::{Map, Value};
+use zeroize::Zeroize;
 
 pub const PROTOCOL_VERSION: u64 = 1;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
@@ -16,9 +17,14 @@ pub fn encode_frame(
         return Err("Pear worker message type is required".to_string());
     }
     // Protocol metadata is controlled by the host, never by caller payload.
-    payload.insert("version".to_string(), Value::from(PROTOCOL_VERSION));
-    payload.insert("type".to_string(), Value::from(message_type));
-    let body = serde_json::to_vec(&Value::Object(payload))
+    let mut message = Value::Object(payload);
+    if let Some(object) = message.as_object_mut() {
+        object.insert("version".to_string(), Value::from(PROTOCOL_VERSION));
+        object.insert("type".to_string(), Value::from(message_type));
+    }
+    let body_result = serde_json::to_vec(&message);
+    zeroize_json_strings(&mut message);
+    let body = body_result
         .map_err(|error| format!("Could not encode Pear worker message: {error}"))?;
     if body.is_empty() || body.len() > MAX_FRAME_BYTES {
         return Err("Pear worker frame exceeds the 64 KiB limit".to_string());
@@ -29,6 +35,23 @@ pub fn encode_frame(
     frame.extend_from_slice(&length.to_be_bytes());
     frame.extend_from_slice(&body);
     Ok(frame)
+}
+
+fn zeroize_json_strings(value: &mut Value) {
+    match value {
+        Value::String(string) => string.zeroize(),
+        Value::Array(items) => {
+            for item in items {
+                zeroize_json_strings(item);
+            }
+        }
+        Value::Object(object) => {
+            for item in object.values_mut() {
+                zeroize_json_strings(item);
+            }
+        }
+        _ => {}
+    }
 }
 
 pub struct FrameDecoder {
