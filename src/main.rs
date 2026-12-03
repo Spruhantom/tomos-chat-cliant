@@ -920,7 +920,10 @@ fn build_contacts(app: &adw::Application) {
                             }
                         }
                     }
-                    Err(error) => worker_status.set_text(&format!("Pear worker IPC error: {error}")),
+                    Err(error) => {
+                        worker_status.set_text(&format!("Pear worker IPC error: {error}"));
+                        return glib::ControlFlow::Break;
+                    }
                 }
                 if ready.get() && !config_sent.get() {
                     let identity_guard = identity.borrow();
