@@ -295,22 +295,32 @@ fn check_status(status: c_int, action: &str) -> Result<(), String> {
 }
 
 fn load_bare_kit() -> Result<Library, String> {
-    let configured = std::env::var_os("BARE_KIT_LIBRARY");
-    let candidates: Vec<PathBuf> = if let Some(path) = configured {
-        vec![PathBuf::from(path)]
-    } else if cfg!(target_os = "windows") {
-        vec![PathBuf::from("bare-kit.dll"), PathBuf::from("libbare-kit.dll")]
+    let names: &[&str] = if cfg!(target_os = "windows") {
+        &["bare-kit.dll", "libbare-kit.dll"]
     } else if cfg!(target_os = "macos") {
-        vec![PathBuf::from("libbare-kit.dylib")]
+        &["libbare-kit.dylib"]
     } else {
-        vec![PathBuf::from("libbare-kit.so")]
+        &["libbare-kit.so"]
     };
+    let mut candidates: Vec<PathBuf> = if let Some(path) = std::env::var_os("BARE_KIT_LIBRARY") {
+        vec![PathBuf::from(path)]
+    } else {
+        let mut paths = Vec::new();
+        if let Some(parent) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+            paths.extend(names.iter().map(|name| parent.join(name)));
+        }
+        if let Ok(cwd) = std::env::current_dir() {
+            paths.extend(names.iter().map(|name| cwd.join(name)));
+        }
+        paths
+    };
+    candidates.dedup();
     for candidate in candidates {
         if let Ok(library) = load_bare_kit_library(&candidate) {
             return Ok(library);
         }
     }
-    Err("Bare Kit 3.x shared library was not found. Install it beside TomChat or set BARE_KIT_LIBRARY.".into())
+    Err("Bare Kit 3.x shared library was not found beside the application or in BARE_KIT_LIBRARY.".into())
 }
 
 #[cfg(unix)]
