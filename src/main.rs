@@ -755,6 +755,7 @@ fn build_contacts(app: &adw::Application) {
     let send_view = chat_view.clone();
     let send_input = message_input.clone();
     let send_status = status.clone();
+    let send_seen_messages = seen_pear_messages.clone();
     let send_message_action = Rc::new(move |message: String| {
         if !send_configured.get() {
             send_status.set_text("Pear messaging is not ready. Create or load this device's Pear identity first.");
@@ -780,10 +781,11 @@ fn build_contacts(app: &adw::Application) {
             return;
         };
         match send_pear_message(host, identity, signing, &contact, &message) {
-            Ok(()) => {
+            Ok(message_id) => {
+                send_seen_messages.borrow_mut().insert(message_id);
                 append_chat_line(&send_view, "You", &message);
                 send_input.set_text("");
-                send_status.set_text("Encrypted message committed to your Pear device feed; waiting for peer replication.");
+                send_status.set_text("Encrypted message queued for the Pear worker; waiting for local commit and peer replication.");
             }
             Err(error) => send_status.set_text(&format!("Could not send Pear message: {error}")),
         }
@@ -958,7 +960,7 @@ fn send_pear_message(
     signing: &contact_card::SigningIdentity,
     contact: &contact_card::ContactCard,
     plaintext: &str,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let remote_key = contact.pear_transport_public_key
         .ok_or_else(|| "Selected contact has no signed Pear transport key.".to_string())?;
     let material = identity.derive(&remote_key)
@@ -985,7 +987,8 @@ fn send_pear_message(
             created_at,
         },
     };
-    host.send(&command)
+    host.send(&command)?;
+    Ok(id)
 }
 
 fn new_message_id() -> Result<String, String> {
