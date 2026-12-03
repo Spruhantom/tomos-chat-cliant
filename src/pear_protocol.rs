@@ -214,6 +214,8 @@ pub enum WorkerEvent {
         #[serde(rename = "requestId")]
         request_id: String,
         messages: Vec<StoredMessage>,
+        #[serde(default)]
+        has_more: bool,
     },
     #[serde(rename = "backend:error")]
     BackendError { message: String },
