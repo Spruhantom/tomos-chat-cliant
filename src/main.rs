@@ -757,6 +757,7 @@ fn build_contacts(app: &adw::Application) {
     let send_input = message_input.clone();
     let send_status = status.clone();
     let send_seen_messages = seen_pear_messages.clone();
+    let send_input_for_clear = send_input.clone();
     let send_message_action = Rc::new(move |message: String| {
         if !send_configured.get() {
             send_status.set_text("Pear messaging is not ready. Create or load this device's Pear identity first.");
@@ -785,7 +786,7 @@ fn build_contacts(app: &adw::Application) {
             Ok(message_id) => {
                 send_seen_messages.borrow_mut().insert(message_id);
                 append_chat_line(&send_view, "You", &message);
-                send_input.set_text("");
+                send_input_for_clear.set_text("");
                 send_status.set_text("Encrypted message queued for the Pear worker; waiting for local commit and peer replication.");
             }
             Err(error) => send_status.set_text(&format!("Could not send Pear message: {error}")),
@@ -1034,7 +1035,7 @@ fn configure_pear_worker(
         });
         topics.push(hex_encode_bytes(material.discovery_topic()));
     }
-    let mut secret_key = identity.with_secret_key(hex_encode_bytes);
+    let mut secret_key = identity.with_secret_key(|bytes| hex_encode_bytes(bytes));
     let mut command = WorkerCommand::ConfigureIdentity {
         public_key: hex_encode_bytes(identity.public_key()),
         secret_key: std::mem::take(&mut secret_key),
