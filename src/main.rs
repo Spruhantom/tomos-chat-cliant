@@ -922,14 +922,19 @@ fn build_contacts(app: &adw::Application) {
                 if configured.get() && last_history_poll.borrow().elapsed() >= Duration::from_secs(1) {
                     if let Some(contact) = selected_contact(&picker, &trusted_contacts.borrow()) {
                         if let Some(remote_key) = contact.pear_transport_public_key {
-                            let command = WorkerCommand::ListMessages {
-                                transport_key: hex_encode_bytes(&remote_key),
-                                request_id: new_message_id(),
-                            };
-                            if let Err(error) = host.send(&command) {
-                                worker_status.set_text(&format!("Could not refresh Pear message history: {error}"));
-                            } else {
-                                *last_history_poll.borrow_mut() = Instant::now();
+                            match new_message_id() {
+                                Ok(request_id) => {
+                                    let command = WorkerCommand::ListMessages {
+                                        transport_key: hex_encode_bytes(&remote_key),
+                                        request_id,
+                                    };
+                                    if let Err(error) = host.send(&command) {
+                                        worker_status.set_text(&format!("Could not refresh Pear message history: {error}"));
+                                    } else {
+                                        *last_history_poll.borrow_mut() = Instant::now();
+                                    }
+                                }
+                                Err(error) => worker_status.set_text(&error),
                             }
                         }
                     }
