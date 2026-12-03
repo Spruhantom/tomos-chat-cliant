@@ -369,6 +369,24 @@ mod tests {
     }
 
     #[test]
+    fn debug_output_redacts_transport_and_conversation_secrets() {
+        let secret_key = "a".repeat(64);
+        let conversation_key = "b".repeat(64);
+        let command = WorkerCommand::ConfigureIdentity {
+            public_key: KEY_A.into(),
+            secret_key: secret_key.clone(),
+            trusted_peers: vec![TrustedPeer {
+                transport_key: KEY_B.into(),
+                conversation_key: conversation_key.clone(),
+            }],
+        };
+        let debug = format!("{command:?}");
+        assert!(debug.contains("[REDACTED]"));
+        assert!(!debug.contains(&secret_key));
+        assert!(!debug.contains(&conversation_key));
+    }
+
+    #[test]
     fn encodes_encrypted_message_command() {
         let message = decoded_command(WorkerCommand::AppendMessage {
             transport_key: KEY_A.into(),
