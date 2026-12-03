@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+use zeroize::Zeroize;
 
 type WorkletCreate = unsafe extern "C" fn(*const c_void, *mut *mut c_void) -> c_int;
 type WorkletDestroy = unsafe extern "C" fn(*mut c_void);
@@ -149,24 +150,28 @@ impl BareKitHost {
 
     /// Send one validated typed command. IPC writes are bounded and retry on backpressure.
     pub fn send(&mut self, command: &WorkerCommand) -> Result<(), String> {
-        let frame = command.encode()?;
-        let deadline = Instant::now() + Duration::from_secs(2);
-        let mut offset = 0;
-        while offset < frame.len() {
-            let written = unsafe {
-                (self.ipc_write)(self.ipc, frame[offset..].as_ptr().cast(), frame.len() - offset)
-            };
-            if written > 0 {
-                offset += written as usize;
-            } else if written == IPC_WOULD_BLOCK && Instant::now() < deadline {
-                thread::sleep(Duration::from_millis(2));
-            } else if written == IPC_ERROR {
-                return Err("Pear worker IPC is closed.".into());
-            } else {
-                return Err("Pear worker IPC write timed out or failed.".into());
+        let mut frame = command.encode()?;
+        let result = (|| {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut offset = 0;
+            while offset < frame.len() {
+                let written = unsafe {
+                    (self.ipc_write)(self.ipc, frame[offset..].as_ptr().cast(), frame.len() - offset)
+                };
+                if written > 0 {
+                    offset += written as usize;
+                } else if written == IPC_WOULD_BLOCK && Instant::now() < deadline {
+                    thread::sleep(Duration::from_millis(2));
+                } else if written == IPC_ERROR {
+                    return Err("Pear worker IPC is closed.".into());
+                } else {
+                    return Err("Pear worker IPC write timed out or failed.".into());
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })();
+        frame.zeroize();
+        result
     }
 
     /// Drain currently available worker events without blocking the GTK/Win32 UI thread.
