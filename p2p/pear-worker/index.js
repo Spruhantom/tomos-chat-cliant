@@ -24,6 +24,7 @@ const trustedPeers = new Map()
 const activeConnections = new Map()
 let swarm = null
 let localPublicKey = null
+let localSecretKey = null
 let closed = false
 
 function emit (type, payload = {}) {
@@ -92,15 +93,20 @@ function configureIdentity (message) {
   if (swarm) throw new Error('TomChat Pear identity is already configured')
   const publicKey = decodeKey(message.publicKey, 'Local public key')
   const secretKey = decodeKey(message.secretKey, 'Local secret key')
+  // The IPC command object is no longer needed once its bytes are decoded.
+  message.secretKey = ''
   if (!Array.isArray(message.trustedPeers) || message.trustedPeers.length > 10000) {
     throw new Error('Trusted peer list is invalid')
   }
 
   localPublicKey = publicKey
+  localSecretKey = secretKey
   for (const peer of message.trustedPeers) {
     if (!peer || typeof peer !== 'object') throw new Error('Trusted peer entry is invalid')
     const remoteKey = decodeKey(peer.transportKey, 'Trusted peer key')
     const conversationKey = decodeKey(peer.conversationKey, 'Conversation key')
+    peer.transportKey = ''
+    peer.conversationKey = ''
     trustedPeers.set(remoteKey.toString('hex'), conversationKey)
   }
 
@@ -269,6 +275,12 @@ async function shutdown () {
   await Promise.all([...conversations.values()].map(({ store }) => store.close()))
   conversations.clear()
   openingConversations.clear()
+  if (localSecretKey) {
+    localSecretKey.fill(0)
+    localSecretKey = null
+  }
+  for (const conversationKey of trustedPeers.values()) conversationKey.fill(0)
+  trustedPeers.clear()
   Bare.IPC.end()
 }
 
