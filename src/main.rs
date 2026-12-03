@@ -1135,7 +1135,7 @@ fn populate_contact_picker(picker: &gtk::ComboBoxText, contacts: &[contact_card:
     }
     if !contacts
         .iter()
-        .filter(|card| card.is_noise_compatible() && card.is_pear_compatible())
+        .filter(|card| card.is_pear_compatible())
         .collect::<Vec<_>>()
         .is_empty()
     {
