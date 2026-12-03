@@ -160,8 +160,9 @@ fn build_contacts(app: &adw::Application) {
     let remove_contact = gtk::Button::with_label("Remove selected contact");
 
     let peer_address = gtk::Entry::builder()
-        .placeholder_text("Peer IP address:port (for example 192.168.1.20:46321)")
+        .placeholder_text("Pear discovery is automatic; no peer address is required")
         .hexpand(true)
+        .sensitive(false)
         .build();
     let connect = gtk::Button::with_label("Connect directly");
     connect.add_css_class("suggested-action");
