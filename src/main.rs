@@ -759,6 +759,31 @@ fn build_contacts(app: &adw::Application) {
         ));
     }
 
+    // Start the shared Pear worker when the packaged Bare Kit runtime and
+    // desktop bundle are available. This is an integration milestone only:
+    // the legacy chat controls remain unchanged until Pear identity/key
+    // provisioning and conversation UI cutover are complete.
+    if let Ok(host) = BareKitHost::start_from_environment() {
+        let host = Rc::new(RefCell::new(host));
+        let worker_status = status.clone();
+        glib::timeout_add_local(Duration::from_millis(100), move || {
+            match host.borrow_mut().poll_events() {
+                Ok(events) => {
+                    for event in events {
+                        match event {
+                            pear_protocol::WorkerEvent::BackendReady { .. } => worker_status.set_text(
+                                "Pear/Bare worker is running. Secure identity provisioning and GTK chat cutover are still in progress."
+                            ),
+                            other => worker_status.set_text(&format!("Pear worker: {other:?}")),
+                        }
+                    }
+                }
+                Err(error) => worker_status.set_text(&format!("Pear worker IPC error: {error}")),
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+
     window.present();
 }
 
