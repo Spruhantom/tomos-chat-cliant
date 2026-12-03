@@ -305,12 +305,27 @@ fn load_bare_kit() -> Result<Library, String> {
         vec![PathBuf::from("libbare-kit.so")]
     };
     for candidate in candidates {
-        let result = unsafe { Library::new(&candidate) };
-        if let Ok(library) = result {
+        if let Ok(library) = load_bare_kit_library(&candidate) {
             return Ok(library);
         }
     }
     Err("Bare Kit 3.x shared library was not found. Install it beside TomChat or set BARE_KIT_LIBRARY.".into())
+}
+
+#[cfg(unix)]
+fn load_bare_kit_library(path: &Path) -> Result<Library, String> {
+    use libloading::os::unix::{Library as UnixLibrary, RTLD_GLOBAL, RTLD_NOW};
+    // Linked Bare addons resolve symbols exported by Bare Kit. RTLD_LOCAL
+    // (libloading's default) hides those symbols from subsequently loaded addons.
+    let library = unsafe { UnixLibrary::open(Some(path), RTLD_NOW | RTLD_GLOBAL) }
+        .map_err(|error| format!("Could not load Bare Kit globally: {error}"))?;
+    Ok(library.into())
+}
+
+#[cfg(windows)]
+fn load_bare_kit_library(path: &Path) -> Result<Library, String> {
+    unsafe { Library::new(path) }
+        .map_err(|error| format!("Could not load Bare Kit: {error}"))
 }
 
 fn platform_storage_dir() -> Result<PathBuf, String> {
