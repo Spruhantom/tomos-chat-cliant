@@ -130,15 +130,21 @@ The Pear/Bare backend migration foundation is merged on `main`. The latest verif
   It creates a Keystore-wrapped Pear X25519 identity, signs it into V3 contact
   cards, derives per-contact keys with X25519 + HKDF-SHA256, and routes the
   Android chat screen through AES-256-GCM ciphertext in the replicated feeds.
-- Linux now creates and stores a separate Pear X25519 identity in Secret
-  Service, derives the same pairwise HKDF material, and reads/writes signed V3
-  contact cards. A shared Rust Bare Kit C-API host and typed IPC codec are now
-  being added for Linux and Windows. The GTK UI still needs identity provisioning,
-  command/event wiring, and a full Pear conversation cutover.
-- Windows currently has a native Win32 shell and DPAPI storage for its legacy
-  Noise identity. The same shared Rust Bare Kit host, IPC codec and worker
-  protocol are being added, but Windows DPAPI-backed Pear identity and signed
-  V3 contact-card migration remain outstanding.
+- Linux creates and stores a separate Pear X25519 identity in Secret Service,
+  derives pairwise HKDF material, and reads/writes signed V3 contact cards.
+  The shared Rust Bare Kit C-API host, typed IPC codec and GTK worker-start/event
+  polling are implemented as an integration foundation. The GTK UI still needs
+  Pear identity/key provisioning and message/history command/event wiring; the
+  legacy Noise chat controls have not yet been cut over.
+- Windows has a native Win32 shell and DPAPI storage for its legacy identity.
+  It now imports the same Rust Bare Kit host, IPC codec and worker protocol, and
+  starts the shared worker when a Windows Bare Kit DLL and worker bundle are
+  available. DPAPI-backed Pear identity, signed V3 contact-card migration,
+  trusted-peer provisioning and conversation UI cutover remain outstanding.
+- Desktop packaging must ship a compatible Bare Kit 3.x shared library, the
+  platform-native worker bundle and all native addons. The host deliberately
+  fails to start if either runtime or bundle is missing; the final Pear-only
+  release must not silently fall back to the legacy Noise transport.
 - Voice calls and other real-time media have not yet been migrated to Pear.
 - The worker cannot start discovery until the native host supplies a valid
   local keypair and verified per-contact conversation keys.
