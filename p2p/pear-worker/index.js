@@ -113,6 +113,12 @@ function configureIdentity (message) {
   } catch (error) {
     secretKey.fill(0)
     for (const [, conversationKey] of decodedPeers) conversationKey.fill(0)
+    for (const peer of message.trustedPeers) {
+      if (peer && typeof peer === 'object') {
+        peer.transportKey = ''
+        peer.conversationKey = ''
+      }
+    }
     throw error
   }
 
@@ -178,7 +184,9 @@ async function handle (message) {
 
     case 'peer:trust': {
       const transportKey = decodeKey(message.transportKey, 'Trusted peer key')
-      const conversationKey = decodeKey(message.conversationKey, 'Conversation key')
+      const encodedConversationKey = message.conversationKey
+      message.conversationKey = ''
+      const conversationKey = decodeKey(encodedConversationKey, 'Conversation key')
       trustedPeers.set(transportKey.toString('hex'), conversationKey)
       emit('peer:trust-added', { transportKey: transportKey.toString('hex') })
       return
