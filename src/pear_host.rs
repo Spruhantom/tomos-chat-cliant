@@ -174,8 +174,9 @@ impl BareKitHost {
     /// Backpressure never blocks the GTK/Win32 UI thread; pending frames are
     /// resumed by subsequent calls to poll_events().
     pub fn send(&mut self, command: &WorkerCommand) -> Result<(), String> {
-        let frame = command.encode()?;
+        let mut frame = command.encode()?;
         if self.pending_bytes.saturating_add(frame.len()) > MAX_PENDING_WRITE_BYTES {
+            frame.zeroize();
             return Err("Pear worker IPC write queue is full; retry after it drains.".into());
         }
         self.pending_bytes += frame.len();
