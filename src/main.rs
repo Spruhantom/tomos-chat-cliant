@@ -89,6 +89,7 @@ fn build_contacts(app: &adw::Application) {
     let pear_worker: Rc<RefCell<Option<BareKitHost>>> = Rc::new(RefCell::new(None));
     let pear_worker_ready = Rc::new(Cell::new(false));
     let pear_worker_configured = Rc::new(Cell::new(false));
+    let pear_worker_config_sent = Rc::new(Cell::new(false));
     let seen_pear_messages = Rc::new(RefCell::new(HashSet::<String>::new()));
     let last_pear_history_poll = Rc::new(RefCell::new(Instant::now()));
 
@@ -822,6 +823,7 @@ fn build_contacts(app: &adw::Application) {
             let worker = pear_worker.clone();
             let ready = pear_worker_ready.clone();
             let configured = pear_worker_configured.clone();
+            let config_sent = pear_worker_config_sent.clone();
             let identity = pear_identity.clone();
             let local_signing = signing_identity.clone();
             let trusted_contacts = contacts.clone();
@@ -911,8 +913,10 @@ fn build_contacts(app: &adw::Application) {
                     }
                     Err(error) => worker_status.set_text(&format!("Pear worker IPC error: {error}")),
                 }
-                if ready.get() && !configured.get() {
-                    if let Some(identity) = identity.borrow().as_ref() {
+                if ready.get() && !config_sent.get() {
+                    let identity_guard = identity.borrow();
+                    if let Some(identity) = identity_guard.as_ref() {
+                        config_sent.set(true);
                         match configure_pear_worker(host, identity, &trusted_contacts.borrow()) {
                             Ok(()) => worker_status.set_text("Pear identity and verified contacts sent to the worker; waiting for confirmation…"),
                             Err(error) => worker_status.set_text(&format!("Could not configure Pear worker: {error}")),
