@@ -935,6 +935,7 @@ fn build_contacts(app: &adw::Application) {
                     }
                 }
                 if configured.get() && last_history_poll.borrow().elapsed() >= Duration::from_secs(1) {
+                    *last_history_poll.borrow_mut() = Instant::now();
                     if let Some(contact) = selected_contact(&picker, &trusted_contacts.borrow()) {
                         if let Some(remote_key) = contact.pear_transport_public_key {
                             match new_message_id() {
@@ -945,8 +946,6 @@ fn build_contacts(app: &adw::Application) {
                                     };
                                     if let Err(error) = host.send(&command) {
                                         worker_status.set_text(&format!("Could not refresh Pear message history: {error}"));
-                                    } else {
-                                        *last_history_poll.borrow_mut() = Instant::now();
                                     }
                                 }
                                 Err(error) => worker_status.set_text(&error),
