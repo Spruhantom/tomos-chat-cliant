@@ -4,6 +4,7 @@ use crate::pear_ipc::{encode_frame, FrameDecoder};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use serde::Deserialize;
+use zeroize::Zeroize;
 use serde_json::{json, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +44,21 @@ pub enum WorkerCommand {
         request_id: String,
     },
     Close,
+}
+
+impl Drop for WorkerCommand {
+    fn drop(&mut self) {
+        match self {
+            Self::ConfigureIdentity { secret_key, trusted_peers, .. } => {
+                secret_key.zeroize();
+                for peer in trusted_peers {
+                    peer.conversation_key.zeroize();
+                }
+            }
+            Self::TrustPeer(peer) => peer.conversation_key.zeroize(),
+            _ => {}
+        }
+    }
 }
 
 impl WorkerCommand {
