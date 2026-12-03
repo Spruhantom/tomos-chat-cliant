@@ -218,7 +218,20 @@ async function handle (message) {
           if (!byId.has(entry.key)) byId.set(entry.key, { ...entry.value, writerTransportKey })
         }
       }
-      const result = [...byId.values()].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).slice(-500)
+      const ordered = [...byId.values()].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+      // Keep the response below the shared 64 KiB IPC frame ceiling even when
+      // messages approach the maximum ciphertext size. Older pages can be
+      // added later with an explicit cursor instead of risking a fatal frame.
+      const result = []
+      let responseBytes = 0
+      for (let index = ordered.length - 1; index >= 0; index--) {
+        const entry = ordered[index]
+        const entryBytes = Buffer.byteLength(JSON.stringify(entry))
+        if (responseBytes + entryBytes > 48 * 1024) break
+        result.push(entry)
+        responseBytes += entryBytes
+      }
+      result.reverse()
       emit('message:list-result', { transportKey, requestId: message.requestId, messages: result })
       return
     }
