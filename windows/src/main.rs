@@ -36,7 +36,7 @@ fn main() -> Result<(), String> {
         for event in host.poll_events()? {
             match event {
                 WorkerEvent::BackendReady { .. } if !configured => {
-                    let mut secret_key = identity.secret_key_hex();
+                    let secret_key = identity.secret_key_hex();
                     let mut command = WorkerCommand::ConfigureIdentity {
                         public_key: identity.public_key_hex(),
                         secret_key,
