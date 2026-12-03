@@ -134,7 +134,7 @@ impl BareKitHost {
             .map(PathBuf::from)
             .or_else(|| {
                 let cwd = std::env::current_dir().ok()?;
-                let candidate = cwd.join("p2p/pear-worker/pear-worker.bundle");
+                let candidate = cwd.join("p2p/pear-worker/dist/pear-worker.bundle");
                 candidate.is_file().then_some(candidate)
             })
             .or_else(|| {
