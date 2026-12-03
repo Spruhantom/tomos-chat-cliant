@@ -14,6 +14,7 @@ mod pear_identity_store;
 use pear_identity_store::PearIdentity;
 use pear_protocol::{TrustedPeer, WorkerCommand, WorkerEvent};
 use std::{env, thread, time::Duration};
+use zeroize::Zeroize;
 
 fn main() -> Result<(), String> {
     let create = env::args().any(|arg| arg == "--create-pear-identity");
@@ -28,17 +29,30 @@ fn main() -> Result<(), String> {
     println!("Private key remains protected by Windows DPAPI (CurrentUser).");
 
     let mut host = pear_host::BareKitHost::start_from_environment()?;
-    host.send(&WorkerCommand::ConfigureIdentity {
-        public_key: identity.public_key_hex(),
-        secret_key: identity.secret_key_hex(),
-        trusted_peers: Vec::<TrustedPeer>::new(),
-    })?;
-    println!("Pear worker configured. Waiting for worker events; press Ctrl+C to stop.");
+    let mut configured = false;
+    println!("Pear worker starting; press Ctrl+C to stop.");
 
     loop {
         for event in host.poll_events()? {
             match event {
-                WorkerEvent::BackendReady { .. } => println!("Pear/Bare worker ready."),
+                WorkerEvent::BackendReady { .. } if !configured => {
+                    let mut secret_key = identity.secret_key_hex();
+                    let command = WorkerCommand::ConfigureIdentity {
+                        public_key: identity.public_key_hex(),
+                        secret_key: secret_key.clone(),
+                        trusted_peers: Vec::<TrustedPeer>::new(),
+                    };
+                    secret_key.zeroize();
+                    host.send(&command)?;
+                    configured = true;
+                    println!("Pear/Bare worker ready; local DPAPI identity configured.");
+                }
+                WorkerEvent::IdentityConfigured { trusted_peer_count } => {
+                    println!("Identity configured; {trusted_peer_count} trusted peers loaded.");
+                }
+                WorkerEvent::BackendError { message } | WorkerEvent::BackendFatal { message } => {
+                    return Err(format!("Pear worker error: {message}"));
+                }
                 other => println!("Pear event: {other:?}"),
             }
         }
