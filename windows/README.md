@@ -28,12 +28,18 @@ Requirements:
 - Node.js 22+ and npm for packaging the worker
 - A compatible Bare Kit 3.x runtime DLL and a Windows-native worker bundle
 
-Build the worker bundle from `p2p/pear-worker`:
+Build the Windows worker bundle and its linked native addons from `p2p/pear-worker`:
 
 ```powershell
 npm install
-npx bare-pack --out dist/pear-worker.bundle index.js
+npx bare-pack --host win32-x64 --linked --out dist/pear-worker.bundle index.js
+npx bare-link --host win32-x64 --out dist/addons index.js
 ```
+
+The cross-platform helper `bash p2p/pear-worker/build-desktop.sh` builds the
+same bundle and linked addon sets for Linux x64, Linux ARM64 and Windows x64.
+A compatible Bare Kit 3.x runtime DLL must also be packaged; the helper does
+not build or download that C runtime.
 
 Build and test the Windows host:
 
