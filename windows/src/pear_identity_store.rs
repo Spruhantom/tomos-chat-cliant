@@ -188,3 +188,43 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() { return false; }
     left.iter().zip(right).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn encoded_identity(private_key: [u8; 32], public_key: [u8; 32]) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(MAGIC.len() + 64);
+        bytes.extend_from_slice(MAGIC);
+        bytes.extend_from_slice(&private_key);
+        bytes.extend_from_slice(&public_key);
+        bytes
+    }
+
+    #[test]
+    fn decodes_a_consistent_pear_transport_keypair() {
+        let private_key = [0x42; 32];
+        let public_key = MontgomeryPoint::mul_base_clamped(private_key).to_bytes();
+        let mut bytes = encoded_identity(private_key, public_key);
+        let identity = PearIdentity::decode(&mut bytes).expect("valid identity");
+        assert_eq!(identity.public_key_hex(), hex(&public_key));
+        bytes.zeroize();
+    }
+
+    #[test]
+    fn rejects_a_mismatched_pear_public_key() {
+        let private_key = [0x24; 32];
+        let mut bytes = encoded_identity(private_key, [0x99; 32]);
+        assert!(PearIdentity::decode(&mut bytes).is_err());
+        bytes.zeroize();
+    }
+
+    #[test]
+    fn rejects_unknown_identity_format_and_truncated_data() {
+        let mut wrong_magic = vec![0u8; MAGIC.len() + 64];
+        assert!(PearIdentity::decode(&mut wrong_magic).is_err());
+        let mut truncated = MAGIC.to_vec();
+        truncated.extend_from_slice(&[1, 2, 3]);
+        assert!(PearIdentity::decode(&mut truncated).is_err());
+    }
+}
