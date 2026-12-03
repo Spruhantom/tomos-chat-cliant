@@ -981,7 +981,7 @@ fn send_pear_message(
     let command = WorkerCommand::AppendMessage {
         transport_key: hex_encode_bytes(&remote_key),
         message: EncryptedMessage {
-            id,
+            id: id.clone(),
             ciphertext,
             sender_fingerprint,
             created_at,
