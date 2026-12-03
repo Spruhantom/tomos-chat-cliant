@@ -601,7 +601,7 @@ fn build_contacts(app: &adw::Application) {
     let worker_config_sent_for_remove = pear_worker_config_sent.clone();
     remove_contact.connect_clicked(move |_| {
         let Some(contact) = selected_contact(&remove_picker, &remove_contacts.borrow()) else {
-            remove_status.set_text("Select a trusted V2 contact to remove.");
+            remove_status.set_text("Select a trusted Pear contact to remove.");
             return;
         };
         let removed_transport_key = contact.pear_transport_public_key.map(|key| hex_encode_bytes(&key));
@@ -1129,7 +1129,7 @@ fn populate_contact_picker(picker: &gtk::ComboBoxText, contacts: &[contact_card:
     picker.remove_all();
     for contact in contacts
         .iter()
-        .filter(|card| card.is_noise_compatible() && card.is_pear_compatible())
+        .filter(|card| card.is_pear_compatible())
     {
         picker.append_text(&contact_label(contact));
     }
@@ -1151,9 +1151,7 @@ fn selected_contact(
     contacts
         .iter()
         .find(|card| {
-            card.is_noise_compatible()
-                && card.is_pear_compatible()
-                && contact_label(card) == selected
+            card.is_pear_compatible() && contact_label(card) == selected
         })
         .cloned()
 }
