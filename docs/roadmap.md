@@ -16,13 +16,14 @@ The Pear/Bare P2P backend is the sole target architecture on `main`. Android has
 - [x] CI workflows for Android, worker protocol and Rust/Linux client.
 
 ### Next priorities
-1. Complete Linux Bare Kit C host/FFI, worker lifecycle and IPC bridge.
-2. Route the Linux GTK conversation UI through the shared Pear worker.
-3. Verify Android-to-Android and Android-to-Linux contact trust, discovery, message replication, ordering, duplicate/replay handling and reconnect.
-4. Migrate voice and media call signalling/sessions to Pear; then remove the legacy Noise transport and JNI/API surface.
-5. Complete peer discovery and NAT traversal with physical-device tests across separate networks, including restrictive NAT, CGNAT, IPv6 and UDP-blocked networks.
-6. Migrate the Windows native client to the Pear architecture before considering it supported.
-7. Complete storage lifecycle, backup/recovery, privacy review and independent security review.
+1. Complete Linux Pear identity provisioning, trusted-peer key provisioning and GTK conversation command/event wiring over the shared Bare Kit host.
+2. Package and sign the Bare Kit runtime, host-native worker bundle and required native addons for Linux distributions.
+3. Add DPAPI-backed Pear X25519 identity, signed V3 contact cards and explicit trusted-peer provisioning to Windows.
+4. Wire the Windows native UI to the same worker commands/events and package the Windows Bare Kit runtime, bundle and native addons.
+5. Verify Android-to-Android, Android-to-Linux, Android-to-Windows and desktop-to-desktop contact trust, discovery, encrypted message replication, ordering, duplicate/replay handling and reconnect.
+6. Migrate voice and media call signalling/sessions to Pear; then remove the legacy Noise transport and JNI/API surface.
+7. Complete peer discovery and NAT traversal with physical-device tests across separate networks, including restrictive NAT, CGNAT, IPv6 and UDP-blocked networks.
+8. Complete storage lifecycle, backup/recovery, privacy review and independent security review.
 
 ## Platform responsibilities
 
