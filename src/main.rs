@@ -853,7 +853,10 @@ fn build_contacts(app: &adw::Application) {
                                     send_button.set_sensitive(true);
                                     worker_status.set_text(&format!("Pear identity configured; {trusted_peer_count} trusted contacts provisioned."));
                                 }
-                                pear_protocol::WorkerEvent::MessageListResult { transport_key, messages, .. } => {
+                                pear_protocol::WorkerEvent::MessageListResult { transport_key, messages, has_more, .. } => {
+                                    if has_more {
+                                        worker_status.set_text("Showing the most recent Pear history slice; older-history pagination is still to come.");
+                                    }
                                     let contact = trusted_contacts.borrow().iter().find(|contact| {
                                         contact.pear_transport_public_key
                                             .map(|key| hex_encode_bytes(&key) == transport_key)
