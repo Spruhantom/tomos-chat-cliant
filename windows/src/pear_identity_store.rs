@@ -162,6 +162,9 @@ fn protect(plaintext: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn unprotect(protected: &[u8]) -> Result<Vec<u8>, String> {
+    if protected.is_empty() || protected.len() > MAX_PROTECTED {
+        return Err("Protected Pear identity data is outside the permitted size.".into());
+    }
     let input = CRYPT_INTEGER_BLOB { cbData: protected.len() as u32, pbData: protected.as_ptr() as *mut u8 };
     let entropy = CRYPT_INTEGER_BLOB { cbData: ENTROPY.len() as u32, pbData: ENTROPY.as_ptr() as *mut u8 };
     let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
@@ -169,7 +172,7 @@ fn unprotect(protected: &[u8]) -> Result<Vec<u8>, String> {
     if ok == 0 {
         return Err(format!("Windows DPAPI could not unlock the Pear identity for this user (error {}).", unsafe { GetLastError() }));
     }
-    let result = if output.cbData == 0 || output.cbData as usize > MAX_PROTECTED {
+    let result = if output.pbData.is_null() || output.cbData == 0 || output.cbData as usize > MAX_PROTECTED {
         Err("Windows DPAPI returned invalid Pear identity data.".into())
     } else {
         Ok(unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec())
