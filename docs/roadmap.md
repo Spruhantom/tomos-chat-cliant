@@ -2,7 +2,7 @@
 
 ## Current phase — Pear/Bare migration and cross-platform validation
 
-The Pear/Bare P2P backend is the sole target architecture on `main`. Android has an embedded Bare Kit host and Pear-backed encrypted chat path. Linux has Pear identity and contact-card foundations; its Bare Kit C host, worker lifecycle and GTK UI integration remain outstanding. Keep the project experimental until the release gates below are demonstrated.
+The Pear/Bare P2P backend is the sole target architecture on `main`. Android has an embedded Bare Kit host and Pear-backed encrypted chat path. The desktop integration branch now provisions the Linux worker with Secret Service identity and verified contact keys, and adds a Windows DPAPI-protected Pear identity/bootstrap. The Linux GTK conversation UI and Windows signed-contact/native UI cutovers remain outstanding. Keep the project experimental until the release gates below are demonstrated.
 
 ### Completed on main
 - [x] Native Android Kotlin/Jetpack Compose client foundation.
@@ -16,10 +16,10 @@ The Pear/Bare P2P backend is the sole target architecture on `main`. Android has
 - [x] CI workflows for Android, worker protocol and Rust/Linux client.
 
 ### Next priorities
-1. Complete Linux Pear identity provisioning, trusted-peer key provisioning and GTK conversation command/event wiring over the shared Bare Kit host.
+1. Complete Linux GTK conversation send/receive/history wiring over the shared Bare Kit worker; identity and trusted-peer key provisioning are now integrated on the development branch.
 2. Package and sign the Bare Kit runtime, host-native worker bundle and required native addons for Linux distributions.
-3. Add DPAPI-backed Pear X25519 identity, signed V3 contact cards and explicit trusted-peer provisioning to Windows.
-4. Wire the Windows native UI to the same worker commands/events and package the Windows Bare Kit runtime, bundle and native addons.
+3. Add Windows signed V3 contact-card signing/verification and DPAPI-protected trusted-contact storage; Pear X25519 transport identity storage and worker bootstrap are now integrated on the development branch.
+4. Build the Windows native conversation UI on the shared worker commands/events and package the Windows Bare Kit runtime, bundle and native addons.
 5. Verify Android-to-Android, Android-to-Linux, Android-to-Windows and desktop-to-desktop contact trust, discovery, encrypted message replication, ordering, duplicate/replay handling and reconnect.
 6. Migrate voice and media call signalling/sessions to Pear; then remove the legacy Noise transport and JNI/API surface.
 7. Complete peer discovery and NAT traversal with physical-device tests across separate networks, including restrictive NAT, CGNAT, IPv6 and UDP-blocked networks.
@@ -38,11 +38,11 @@ The Pear/Bare P2P backend is the sole target architecture on `main`. Android has
 - Native Rust GTK4/libadwaita application.
 - Secret Service/keyring-backed Pear identity and trusted contacts.
 - Bare Kit C API embedded behind a small Rust FFI boundary.
-- Shared IPC framing, worker lifecycle and Pear-backed conversation UI.
+- Shared IPC framing, worker lifecycle, verified contact key derivation and worker provisioning; GTK conversation UI cutover remains outstanding.
 
 ### Windows
-- Native Rust desktop UI and OS-protected local identity storage.
-- Port the trusted-contact and Pear host integration; the earlier Noise-based prototype is not the final backend.
+- Native Rust host bootstrap, DPAPI-protected Pear X25519 transport identity and shared Bare Kit worker startup.
+- Signed V3 contact-card signing/verification, DPAPI trusted-contact storage and the native conversation UI remain outstanding; the earlier Noise-based prototype is not the final backend.
 
 ### Shared P2P worker
 - Hyperswarm discovery and encrypted peer transport.
