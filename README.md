@@ -1,13 +1,14 @@
 # TomChat
 
-TomChat is a decentralised peer-to-peer messaging prototype with two native clients:
+TomChat is a decentralised peer-to-peer messaging prototype with native clients:
 
-- **Android:** Kotlin, Jetpack Compose and Material 3, with a shared Rust Noise transport core.
-- **Linux desktop:** Rust, GTK4 and libadwaita.
+- **Android:** Kotlin, Jetpack Compose and Material 3, embedding the shared Pear/Bare P2P worker.
+- **Linux desktop:** Rust, GTK4 and libadwaita; Pear identity and protocol foundations are present, while the Bare Kit C host and chat UI cutover remain in development.
+- **Windows:** a native Rust client is planned, but the earlier Noise-based prototype must be migrated to Pear before it can be treated as part of the supported architecture.
 
-There is no TomChat application server, central account service, relay, hosted discovery service, push gateway, central directory or hosted message store. Peers connect directly when the network permits it. Direct connectivity is best-effort: carrier NAT, firewalls, network policy and device sleep can prevent connections.
+There is no TomChat application server, central account service, TURN relay, hosted discovery service, push gateway, central directory or hosted message store. The target architecture uses Pear/Bare, Hyperswarm and replicated peer data; peers connect directly when the network permits it. Direct connectivity is best-effort: carrier NAT, firewalls, network policy and device sleep can prevent connections.
 
-> **Development status:** This is a pre-release prototype. Automated builds and tests pass on the merged client baseline, but physical-device testing, Android-to-Linux interoperability, broader network testing and an independent security review remain outstanding. Do not use it for sensitive or emergency communications, and do not describe it as production-ready or independently audited.
+> **Development status:** This is a pre-release prototype. The Pear/Bare migration foundation is on main and the latest Android, worker and Rust CI runs passed. Linux host integration, end-to-end replication/reconnect validation, voice/media migration, physical cross-platform testing and an independent security review remain outstanding. Do not use it for sensitive or emergency communications, and do not describe it as production-ready or independently audited.
 
 ## Install
 
@@ -89,38 +90,22 @@ See [Android build and debug releases](docs/android-debug-test-releases.md) and 
 
 These are prototype implementations, not a security audit. See [architecture](docs/architecture.md), [the E2EE threat model](docs/e2ee-threat-model.md), [the Linux identity contract](docs/linux-peer-identity-and-desktop-migration.md), and [real-world testing](docs/real-world-testing.md).
 
-## Pear P2P backend migration
+## Pear P2P backend
 
-TomChat is moving to Holepunch's Pear/Bare P2P stack as its **only** networking
-backend. The Android Kotlin/Compose and Linux Rust/GTK4 interfaces remain
-native; a shared Bare worker will handle peer discovery, encrypted transport
-and replicated storage through Hyperswarm, Hypercore/Corestore and Hyperbee.
+Pear/Bare is TomChat's sole target P2P backend. The native Android Kotlin/Compose and Linux Rust/GTK4 interfaces remain; the shared Bare worker provides peer discovery, encrypted transport and replicated storage using Hyperswarm, Hypercore/Corestore and Hyperbee.
 
-The Pear desktop shell is not being embedded in the mobile app. The native
-clients will embed Bare and run the shared Pear-end worker through the
-platform's Bare Kit binding.
+- Android embeds Bare Kit, starts the shared worker, provisions a Pear transport identity using Android Keystore, issues signed V3 contact cards and routes the chat UI through encrypted Pear replication.
+- Linux has Pear identity generation/storage, signed V3 contact cards and the Rust IPC framing foundation under development. The Bare Kit C host, worker lifecycle integration and GTK chat UI cutover are not yet complete.
+- Voice and media call signalling still require migration to Pear. The legacy Noise transport is transitional migration code, not a supported fallback.
+- The current Pear implementation is experimental. Do not claim production readiness or complete cross-platform interoperability until replication, reconnect, identity migration and physical device acceptance tests pass.
 
-The Android Pear client will require Android 10 (API 29) or newer with a
-compatible Kotlin/Gradle toolchain. Android 8/9 will not be supported by the
-Pear-only client. The Linux client will embed Bare Kit's C API behind Rust FFI.
+The Pear-backed Android client requires Android 10 (API 29) or newer. See [the Pear P2P migration plan](docs/pear-p2p-migration.md) for architecture, compatibility requirements and acceptance gates.
 
-The Android app now embeds Bare Kit, starts the shared worker, and uses a
-versioned length-prefixed IPC bridge; worker packaging and native addon linking
-are part of the Android build. Message discovery and delivery are not yet
-routed through Pear, and Linux host integration remains outstanding. The
-existing Noise code is retained only as temporary migration scaffolding while
-native UI call sites and contact identities are moved. It is not a planned
-fallback: the completed cutover will remove it and route all P2P traffic
-through Pear. Do not treat the worker as production-ready until signed identity
-migration, message replication, reconnect, and real-device cross-platform tests
-pass.
-
-See [the Pear P2P migration plan](docs/pear-p2p-migration.md) for architecture,
-compatibility requirements, protocol details and acceptance gates.
 ## Project structure
 
 - `android/app` — Android application and tests.
-- `android/native/tomchat-noise` — shared Rust Noise session and peer transport core.
+- `p2p/pear-worker` — shared Bare worker and versioned IPC protocol.
+- `android/native/tomchat-noise` — legacy migration transport code being retired as call paths move to Pear.
 - `src` — native Linux GTK4/libadwaita desktop client.
 - `docs` — architecture, security, product decisions, platform instructions and testing plans.
 - `.github/workflows` — Android and Linux CI plus Android build/release workflows.
