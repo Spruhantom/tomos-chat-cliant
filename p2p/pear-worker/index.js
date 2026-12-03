@@ -291,17 +291,23 @@ Bare.IPC.on('end', () => {
 async function shutdown () {
   if (closed) return
   closed = true
-  if (swarm) await swarm.destroy()
-  await Promise.all([...conversations.values()].map(({ store }) => store.close()))
-  conversations.clear()
-  openingConversations.clear()
-  if (localSecretKey) {
-    localSecretKey.fill(0)
-    localSecretKey = null
+  try {
+    if (swarm) await swarm.destroy()
+  } finally {
+    try {
+      await Promise.all([...conversations.values()].map(({ store }) => store.close()))
+    } finally {
+      conversations.clear()
+      openingConversations.clear()
+      if (localSecretKey) {
+        localSecretKey.fill(0)
+        localSecretKey = null
+      }
+      for (const conversationKey of trustedPeers.values()) conversationKey.fill(0)
+      trustedPeers.clear()
+      Bare.IPC.end()
+    }
   }
-  for (const conversationKey of trustedPeers.values()) conversationKey.fill(0)
-  trustedPeers.clear()
-  Bare.IPC.end()
 }
 
 goodbye(shutdown)
