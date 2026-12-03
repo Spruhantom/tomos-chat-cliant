@@ -4,9 +4,9 @@ use crate::pear_ipc::{encode_frame, FrameDecoder};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use serde::Deserialize;
+use serde_json::{json, Value};
 use std::fmt;
 use zeroize::Zeroize;
-use serde_json::{json, Value};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct TrustedPeer {
@@ -60,24 +60,40 @@ impl fmt::Debug for TrustedPeer {
 impl fmt::Debug for WorkerCommand {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ConfigureIdentity { public_key, trusted_peers, .. } => formatter
+            Self::ConfigureIdentity {
+                public_key,
+                trusted_peers,
+                ..
+            } => formatter
                 .debug_struct("ConfigureIdentity")
                 .field("public_key", public_key)
                 .field("secret_key", &"[REDACTED]")
                 .field("trusted_peer_count", &trusted_peers.len())
                 .finish(),
-            Self::JoinSwarm { topic } => formatter.debug_tuple("JoinSwarm").field(topic).finish(),
-            Self::TrustPeer(peer) => formatter.debug_tuple("TrustPeer").field(peer).finish(),
+            Self::JoinSwarm { topic } => formatter
+                .debug_tuple("JoinSwarm")
+                .field(topic)
+                .finish(),
+            Self::TrustPeer(peer) => formatter
+                .debug_tuple("TrustPeer")
+                .field(peer)
+                .finish(),
             Self::UntrustPeer { transport_key } => formatter
                 .debug_struct("UntrustPeer")
                 .field("transport_key", transport_key)
                 .finish(),
-            Self::AppendMessage { transport_key, message } => formatter
+            Self::AppendMessage {
+                transport_key,
+                message,
+            } => formatter
                 .debug_struct("AppendMessage")
                 .field("transport_key", transport_key)
                 .field("message", message)
                 .finish(),
-            Self::ListMessages { transport_key, request_id } => formatter
+            Self::ListMessages {
+                transport_key,
+                request_id,
+            } => formatter
                 .debug_struct("ListMessages")
                 .field("transport_key", transport_key)
                 .field("request_id", request_id)
@@ -90,7 +106,11 @@ impl fmt::Debug for WorkerCommand {
 impl Drop for WorkerCommand {
     fn drop(&mut self) {
         match self {
-            Self::ConfigureIdentity { secret_key, trusted_peers, .. } => {
+            Self::ConfigureIdentity {
+                secret_key,
+                trusted_peers,
+                ..
+            } => {
                 secret_key.zeroize();
                 for peer in trusted_peers {
                     peer.conversation_key.zeroize();
