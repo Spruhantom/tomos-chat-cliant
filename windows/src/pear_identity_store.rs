@@ -54,8 +54,9 @@ impl PearIdentity {
         OpenOptions::new().read(true).open(&path)
             .and_then(|mut file| file.read_to_end(&mut protected))
             .map_err(|error| format!("Could not read protected Pear identity: {error}"))?;
-        let mut plaintext = unprotect(&protected)?;
+        let plaintext_result = unprotect(&protected);
         protected.zeroize();
+        let mut plaintext = plaintext_result?;
         let decoded = Self::decode(&mut plaintext);
         plaintext.zeroize();
         decoded
@@ -74,8 +75,9 @@ impl PearIdentity {
         plaintext.extend_from_slice(MAGIC);
         plaintext.extend_from_slice(&self.private_key);
         plaintext.extend_from_slice(&self.public_key);
-        let mut protected = protect(&plaintext)?;
+        let protected_result = protect(&plaintext);
         plaintext.zeroize();
+        let mut protected = protected_result?;
         let parent = path.parent().ok_or("Invalid Pear identity path.")?;
         fs::create_dir_all(parent)
             .map_err(|error| format!("Could not create Pear identity directory: {error}"))?;
