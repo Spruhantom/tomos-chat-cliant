@@ -1,6 +1,9 @@
 mod contact_card;
 mod contact_store;
 mod pear_identity;
+mod pear_ipc;
+mod pear_protocol;
+mod pear_host;
 mod peer;
 mod peer_chat;
 mod qr;
