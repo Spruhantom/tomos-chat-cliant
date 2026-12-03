@@ -135,10 +135,11 @@ The Pear/Bare backend migration foundation is merged on `main`. The desktop work
   The shared Rust Bare Kit C-API host, typed IPC codec and GTK worker polling
   now provision the worker with the local identity and verified V3 contact
   keys, derive pairwise conversation keys and join the corresponding swarms.
-  AES-GCM message sending, replicated message-history retrieval and sender
-  fingerprint checks are now wired into the GTK chat view. Legacy Noise direct
-  connect/listen controls are disabled in this migration branch. Physical
-  replication/reconnect testing and voice/media cutover remain outstanding.
+  AES-GCM message sending, bounded recent-history retrieval and sender
+  fingerprint checks are now wired into the GTK chat view. Older-history
+  pagination is not implemented yet. Legacy Noise direct connect/listen
+  controls are disabled in this migration branch. Physical replication/reconnect
+  testing and voice/media cutover remain outstanding.
 - Windows now stores a dedicated Pear X25519 transport identity under
   Windows DPAPI (CurrentUser), validates the public/private keypair on load,
   and configures the shared Pear worker through the same Rust host and IPC
