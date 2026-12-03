@@ -534,7 +534,7 @@ fn build_contacts(app: &adw::Application) {
     let confirm_for_import = fingerprint_confirm.clone();
     let pear_for_import = pear_identity.clone();
     let worker_for_import = pear_worker.clone();
-    let worker_configured_for_import = pear_worker_configured.clone();
+    let worker_config_sent_for_import = pear_worker_config_sent.clone();
     import_contact.connect_clicked(move |_| {
         if !confirm_for_import.is_active() {
             status_for_import.set_text("Check the contact fingerprint with the person before trusting this identity.");
@@ -572,7 +572,7 @@ fn build_contacts(app: &adw::Application) {
             Ok(updated) => {
                 *import_contacts.borrow_mut() = updated;
                 populate_contact_picker(&picker_for_import, &import_contacts.borrow());
-                if worker_configured_for_import.get() {
+                if worker_config_sent_for_import.get() {
                     if parsed_card.pear_transport_public_key.is_some() {
                         if let (Some(worker), Some(local)) = (
                             worker_for_import.borrow_mut().as_mut(),
@@ -598,7 +598,7 @@ fn build_contacts(app: &adw::Application) {
     let remove_picker = contact_picker.clone();
     let remove_status = status.clone();
     let worker_for_remove = pear_worker.clone();
-    let worker_configured_for_remove = pear_worker_configured.clone();
+    let worker_config_sent_for_remove = pear_worker_config_sent.clone();
     remove_contact.connect_clicked(move |_| {
         let Some(contact) = selected_contact(&remove_picker, &remove_contacts.borrow()) else {
             remove_status.set_text("Select a trusted V2 contact to remove.");
@@ -608,7 +608,7 @@ fn build_contacts(app: &adw::Application) {
         match remove_store.remove(&contact.fingerprint) {
             Ok(updated) => {
                 *remove_contacts.borrow_mut() = updated;
-                if worker_configured_for_remove.get() {
+                if worker_config_sent_for_remove.get() {
                     if let (Some(worker), Some(transport_key)) = (
                         worker_for_remove.borrow_mut().as_mut(),
                         removed_transport_key,
@@ -925,9 +925,11 @@ fn build_contacts(app: &adw::Application) {
                 if ready.get() && !config_sent.get() {
                     let identity_guard = identity.borrow();
                     if let Some(identity) = identity_guard.as_ref() {
-                        config_sent.set(true);
                         match configure_pear_worker(host, identity, &trusted_contacts.borrow()) {
-                            Ok(()) => worker_status.set_text("Pear identity and verified contacts sent to the worker; waiting for confirmation…"),
+                            Ok(()) => {
+                                config_sent.set(true);
+                                worker_status.set_text("Pear identity and verified contacts sent to the worker; waiting for confirmation…");
+                            }
                             Err(error) => worker_status.set_text(&format!("Could not configure Pear worker: {error}")),
                         }
                     }
