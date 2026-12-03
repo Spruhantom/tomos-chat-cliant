@@ -24,16 +24,23 @@ pub fn encode_frame(
     }
     let body_result = serde_json::to_vec(&message);
     zeroize_json_strings(&mut message);
-    let body = body_result
+    let mut body = body_result
         .map_err(|error| format!("Could not encode Pear worker message: {error}"))?;
     if body.is_empty() || body.len() > MAX_FRAME_BYTES {
+        body.zeroize();
         return Err("Pear worker frame exceeds the 64 KiB limit".to_string());
     }
-    let length = u32::try_from(body.len())
-        .map_err(|_| "Pear worker frame length cannot be represented".to_string())?;
+    let length = match u32::try_from(body.len()) {
+        Ok(length) => length,
+        Err(_) => {
+            body.zeroize();
+            return Err("Pear worker frame length cannot be represented".to_string());
+        }
+    };
     let mut frame = Vec::with_capacity(HEADER_BYTES + body.len());
     frame.extend_from_slice(&length.to_be_bytes());
     frame.extend_from_slice(&body);
+    body.zeroize();
     Ok(frame)
 }
 
