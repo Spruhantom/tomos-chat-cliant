@@ -45,6 +45,12 @@ impl BareKitHost {
         std::fs::create_dir_all(storage)
             .map_err(|error| format!("Could not create Pear storage directory: {error}"))?;
 
+        let filename = CString::new(bundle.to_string_lossy().as_bytes())
+            .map_err(|_| "Pear worker bundle path contains a NUL byte".to_string())?;
+        let storage_arg = CString::new(storage.to_string_lossy().as_bytes())
+            .map_err(|_| "Pear storage path contains a NUL byte".to_string())?;
+        let argv = [storage_arg.as_ptr()];
+
         let library = load_bare_kit()?;
         unsafe {
             let worklet_create: WorkletCreate = *library.get(b"bare_worklet_create\0")
@@ -79,11 +85,6 @@ impl BareKitHost {
                 return Err("Bare Kit returned an empty IPC handle.".into());
             }
 
-            let filename = CString::new(bundle.to_string_lossy().as_bytes())
-                .map_err(|_| "Pear worker bundle path contains a NUL byte".to_string())?;
-            let storage_arg = CString::new(storage.to_string_lossy().as_bytes())
-                .map_err(|_| "Pear storage path contains a NUL byte".to_string())?;
-            let argv = [storage_arg.as_ptr()];
             let start_status = worklet_start(worklet, filename.as_ptr(), std::ptr::null(), 0, 1, argv.as_ptr());
             if let Err(error) = check_status(start_status, "start Pear worker") {
                 ipc_destroy(ipc);
