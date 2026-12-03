@@ -194,10 +194,23 @@ async function handle (message) {
 
     case 'peer:untrust': {
       const transportKey = decodeKey(message.transportKey, 'Peer key').toString('hex')
-      trustedPeers.delete(transportKey)
       const connection = activeConnections.get(transportKey)
       if (connection) connection.destroy()
       activeConnections.delete(transportKey)
+
+      const opening = openingConversations.get(transportKey)
+      if (opening) {
+        try { await opening } catch {}
+      }
+      const conversation = conversations.get(transportKey)
+      if (conversation) {
+        await conversation.store.close()
+        conversations.delete(transportKey)
+      }
+
+      const conversationKey = trustedPeers.get(transportKey)
+      if (conversationKey) conversationKey.fill(0)
+      trustedPeers.delete(transportKey)
       emit('peer:trust-removed', { transportKey })
       return
     }
