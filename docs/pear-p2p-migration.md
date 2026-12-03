@@ -104,15 +104,20 @@ is intentionally versioned so Android and Linux can migrate independently.
    add the Bare Kit Kotlin runtime, add a Kotlin IPC host, and package the
    worker plus linked native addons with Bare Pack/Bare Link. Complete secure
    Pear identity provisioning and route native chat actions through this host.
-3. Linux host: bundle/run the same worker with Bare Kit's C API and bridge
-   the same IPC protocol from Rust.
-4. Identity migration: define and implement signed binding of each trusted
+3. Linux desktop host: use the shared Rust Bare Kit C-API host, package a
+   host-native worker bundle with bare-pack, and connect the GTK lifecycle to
+   versioned worker IPC. Then complete identity provisioning and chat cutover.
+4. Windows desktop host: reuse the same Rust IPC codec and Bare Kit C-API host,
+   package a Windows-native worker bundle, and add DPAPI-backed Pear identity
+   and signed V3 contact-card support. Then complete identity provisioning
+   and chat cutover.
+5. Identity migration: define and implement signed binding of each trusted
    TomChat contact to its new Pear/Hyperswarm transport identity. Derive
    per-contact encryption keys with domain-separated HKDF and fail closed
    on unknown, changed or downgraded identities.
-5. Replication semantics: test device-writer feeds, message ordering,
+6. Replication semantics: test device-writer feeds, message ordering,
    deletion/tombstone rules, duplicate handling, reconnect and bounded storage.
-6. Cutover: route both native clients exclusively through Pear, remove the old
+7. Cutover: route both native clients exclusively through Pear, remove the old
    Noise transport and JNI/API surface, and pass Android-to-Android and
    Android-to-Linux acceptance tests before release.
 
@@ -127,9 +132,13 @@ The Pear/Bare backend migration foundation is merged on `main`. The latest verif
   Android chat screen through AES-256-GCM ciphertext in the replicated feeds.
 - Linux now creates and stores a separate Pear X25519 identity in Secret
   Service, derives the same pairwise HKDF material, and reads/writes signed V3
-  contact cards. A Linux Rust IPC framing codec is under review; it is not yet
-  the Bare Kit C host, worker lifecycle bridge or GTK chat UI cutover. Those
-  integration steps remain outstanding.
+  contact cards. A shared Rust Bare Kit C-API host and typed IPC codec are now
+  being added for Linux and Windows. The GTK UI still needs identity provisioning,
+  command/event wiring, and a full Pear conversation cutover.
+- Windows currently has a native Win32 shell and DPAPI storage for its legacy
+  Noise identity. The same shared Rust Bare Kit host, IPC codec and worker
+  protocol are being added, but Windows DPAPI-backed Pear identity and signed
+  V3 contact-card migration remain outstanding.
 - Voice calls and other real-time media have not yet been migrated to Pear.
 - The worker cannot start discovery until the native host supplies a valid
   local keypair and verified per-contact conversation keys.
