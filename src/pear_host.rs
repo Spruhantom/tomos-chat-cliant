@@ -19,6 +19,7 @@ type WorkletDestroy = unsafe extern "C" fn(*mut c_void);
 type WorkletStart = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_void, usize, c_int, *const *const c_char) -> c_int;
 type IpcCreate = unsafe extern "C" fn(*mut c_void, *mut *mut c_void) -> c_int;
 type IpcDestroy = unsafe extern "C" fn(*mut c_void);
+type IpcEnd = unsafe extern "C" fn(*mut c_void);
 type IpcRead = unsafe extern "C" fn(*mut c_void, *mut c_void, usize) -> c_int;
 type IpcWrite = unsafe extern "C" fn(*mut c_void, *const c_void, usize) -> c_int;
 type WorkletExitCallback = unsafe extern "C" fn(c_int, *mut c_void);
@@ -35,6 +36,7 @@ pub struct BareKitHost {
     ipc: *mut c_void,
     worklet_destroy: WorkletDestroy,
     ipc_destroy: IpcDestroy,
+    ipc_end: IpcEnd,
     ipc_read: IpcRead,
     ipc_write: IpcWrite,
     exit_state: Arc<(Mutex<bool>, Condvar)>,
@@ -68,6 +70,8 @@ impl BareKitHost {
                 .map_err(|error| format!("Bare Kit is missing bare_ipc_create: {error}"))?;
             let ipc_destroy: IpcDestroy = *library.get(b"bare_ipc_destroy\0")
                 .map_err(|error| format!("Bare Kit is missing bare_ipc_destroy: {error}"))?;
+            let ipc_end: IpcEnd = *library.get(b"bare_ipc_end\0")
+                .map_err(|error| format!("Bare Kit is missing bare_ipc_end: {error}"))?;
             let ipc_read: IpcRead = *library.get(b"bare_ipc_read\0")
                 .map_err(|error| format!("Bare Kit is missing bare_ipc_read: {error}"))?;
             let ipc_write: IpcWrite = *library.get(b"bare_ipc_write\0")
@@ -121,6 +125,7 @@ impl BareKitHost {
                 ipc,
                 worklet_destroy,
                 ipc_destroy,
+                ipc_end,
                 ipc_read,
                 ipc_write,
                 exit_state,
@@ -202,16 +207,27 @@ impl BareKitHost {
 
 impl Drop for BareKitHost {
     fn drop(&mut self) {
-        unsafe {
-            (self.ipc_destroy)(self.ipc);
-            (self.worklet_destroy)(self.worklet);
-        }
-        // Do not unload Bare Kit while its worklet thread is still tearing down.
+        // Ask the worker to close its stores and swarm cleanly, then half-close
+        // the host IPC side so the Bare event loop can exit naturally.
+        let _ = self.send(&WorkerCommand::Close);
+        unsafe { (self.ipc_end)(self.ipc); }
+
         let (lock, wake) = &*self.exit_state;
-        let mut exited = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        while !*exited {
-            exited = wake.wait(exited).unwrap_or_else(|poisoned| poisoned.into_inner());
+        let exited = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (mut exited, timeout) = wake
+            .wait_timeout_while(exited, Duration::from_secs(3), |exited| !*exited)
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        // Bare Kit destruction is non-blocking. If graceful shutdown did not
+        // finish, request termination and still wait for its exit callback
+        // before unloading the shared library or releasing callback state.
+        unsafe { (self.worklet_destroy)(self.worklet); }
+        if !*exited || timeout.timed_out() {
+            while !*exited {
+                exited = wake.wait(exited).unwrap_or_else(|poisoned| poisoned.into_inner());
+            }
         }
+        unsafe { (self.ipc_destroy)(self.ipc); }
     }
 }
 
