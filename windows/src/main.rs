@@ -163,6 +163,9 @@ unsafe fn read_control_text(hwnd: HWND, max_length: i32) -> String {
 
 fn main() -> Result<(), String> {
     let _shared_crypto_core = std::any::type_name::<tomchat_noise::NoiseSession>();
+    // Keep the same Bare Kit worker host alive for the lifetime of the native
+    // Win32 shell. The worker bundle and Bare Kit DLL are supplied by packaging.
+    let _pear_host = pear_host::BareKitHost::start_from_environment();
 
     unsafe {
         let instance = GetModuleHandleW(null());
