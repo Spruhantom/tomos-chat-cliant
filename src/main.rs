@@ -19,6 +19,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use ring::rand::SecureRandom;
 use tomchat_noise::identity::NoiseIdentity;
 use zeroize::Zeroize;
 
@@ -762,11 +763,13 @@ fn build_contacts(app: &adw::Application) {
             send_status.set_text("Select a verified V3 Pear contact before sending.");
             return;
         };
-        let Some(identity) = send_identity.borrow() else {
+        let identity_guard = send_identity.borrow();
+        let Some(identity) = identity_guard.as_ref() else {
             send_status.set_text("This device's Pear identity is unavailable.");
             return;
         };
-        let Some(signing) = send_signing.borrow() else {
+        let signing_guard = send_signing.borrow();
+        let Some(signing) = signing_guard.as_ref() else {
             send_status.set_text("This device's signing identity is unavailable.");
             return;
         };
@@ -820,6 +823,7 @@ fn build_contacts(app: &adw::Application) {
             let ready = pear_worker_ready.clone();
             let configured = pear_worker_configured.clone();
             let identity = pear_identity.clone();
+            let local_signing = signing_identity.clone();
             let trusted_contacts = contacts.clone();
             let picker = contact_picker.clone();
             let history_view = chat_view.clone();
@@ -852,7 +856,8 @@ fn build_contacts(app: &adw::Application) {
                                     }).cloned();
                                     let Some(contact) = contact else { continue; };
                                     let Some(remote_key) = contact.pear_transport_public_key else { continue; };
-                                    let Some(local_identity) = identity.borrow().as_ref() else { continue; };
+                                    let identity_guard = identity.borrow();
+                                    let Some(local_identity) = identity_guard.as_ref() else { continue; };
                                     let material = match local_identity.derive(&remote_key) {
                                         Ok(material) => material,
                                         Err(error) => {
@@ -860,13 +865,15 @@ fn build_contacts(app: &adw::Application) {
                                             continue;
                                         }
                                     };
-                                    let local_fingerprint = signing_identity_fingerprint(&trusted_contacts, &contact);
+                                    let signing_guard = local_signing.borrow();
+                                    let local_fingerprint = signing_guard.as_ref().map(|signing| signing.fingerprint()).unwrap_or_default();
                                     let local_transport = hex_encode_bytes(local_identity.public_key());
                                     for message in messages {
                                         if !seen_messages.borrow_mut().insert(message.id.clone()) {
                                             continue;
                                         }
                                         let expected_fingerprint = if message.writer_transport_key == local_transport {
+                                            if local_fingerprint.is_empty() { continue; }
                                             local_fingerprint.as_str()
                                         } else {
                                             contact.fingerprint.as_str()
@@ -947,7 +954,7 @@ fn send_pear_message(
         .ok_or_else(|| "Selected contact has no signed Pear transport key.".to_string())?;
     let material = identity.derive(&remote_key)
         .map_err(|error| format!("Could not derive Pear conversation key: {error}"))?;
-    let id = new_message_id();
+    let id = new_message_id()?;
     let created_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "System clock is before the Unix epoch.".to_string())?
@@ -972,26 +979,16 @@ fn send_pear_message(
     host.send(&command)
 }
 
-fn new_message_id() -> String {
+fn new_message_id() -> Result<String, String> {
     let mut bytes = [0u8; 16];
     ring::rand::SystemRandom::new()
         .fill(&mut bytes)
-        .expect("secure random generator unavailable");
+        .map_err(|_| "Secure random generator unavailable.".to_string())?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let raw = hex_encode_bytes(&bytes);
-    format!("{}-{}-{}-{}-{}",
-        &raw[0..8], &raw[8..12], &raw[12..16], &raw[16..20], &raw[20..32])
-}
-
-fn signing_identity_fingerprint(
-    _contacts: &[contact_card::ContactCard],
-    _contact: &contact_card::ContactCard,
-) -> String {
-    // The local sender fingerprint is read from the local signing identity
-    // by the send path. Message-list rendering only labels local writer feeds
-    // as "You"; remote messages must match the selected contact fingerprint.
-    String::new()
+    Ok(format!("{}-{}-{}-{}-{}",
+        &raw[0..8], &raw[8..12], &raw[12..16], &raw[16..20], &raw[20..32]))
 }
 
 fn configure_pear_worker(
