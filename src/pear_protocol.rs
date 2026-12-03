@@ -4,10 +4,11 @@ use crate::pear_ipc::{encode_frame, FrameDecoder};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use serde::Deserialize;
+use std::fmt;
 use zeroize::Zeroize;
 use serde_json::{json, Value};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TrustedPeer {
     pub transport_key: String,
     pub conversation_key: String,
@@ -21,7 +22,7 @@ pub struct EncryptedMessage {
     pub created_at: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum WorkerCommand {
     ConfigureIdentity {
         public_key: String,
@@ -44,6 +45,46 @@ pub enum WorkerCommand {
         request_id: String,
     },
     Close,
+}
+
+impl fmt::Debug for TrustedPeer {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("TrustedPeer")
+            .field("transport_key", &self.transport_key)
+            .field("conversation_key", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl fmt::Debug for WorkerCommand {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ConfigureIdentity { public_key, trusted_peers, .. } => formatter
+                .debug_struct("ConfigureIdentity")
+                .field("public_key", public_key)
+                .field("secret_key", &"[REDACTED]")
+                .field("trusted_peer_count", &trusted_peers.len())
+                .finish(),
+            Self::JoinSwarm { topic } => formatter.debug_tuple("JoinSwarm").field(topic).finish(),
+            Self::TrustPeer(peer) => formatter.debug_tuple("TrustPeer").field(peer).finish(),
+            Self::UntrustPeer { transport_key } => formatter
+                .debug_struct("UntrustPeer")
+                .field("transport_key", transport_key)
+                .finish(),
+            Self::AppendMessage { transport_key, message } => formatter
+                .debug_struct("AppendMessage")
+                .field("transport_key", transport_key)
+                .field("message", message)
+                .finish(),
+            Self::ListMessages { transport_key, request_id } => formatter
+                .debug_struct("ListMessages")
+                .field("transport_key", transport_key)
+                .field("request_id", request_id)
+                .finish(),
+            Self::Close => formatter.write_str("Close"),
+        }
+    }
 }
 
 impl Drop for WorkerCommand {
