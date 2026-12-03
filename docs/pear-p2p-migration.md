@@ -116,7 +116,9 @@ is intentionally versioned so Android and Linux can migrate independently.
    Noise transport and JNI/API surface, and pass Android-to-Android and
    Android-to-Linux acceptance tests before release.
 
-## Current limitations
+## Current implementation status
+
+The Pear/Bare backend migration foundation is merged on `main`. The latest verified main commit has passing Android client, worker-protocol and Rust/client CI runs. This confirms automated build/test coverage for those workflows only; it does not establish physical-device interoperability or production readiness.
 
 - Android now has a Bare Kit Kotlin host bridge, a Bare Pack/Bare Link build
   script, app-lifecycle worker startup, and a 4-byte length-prefixed IPC codec.
@@ -125,7 +127,9 @@ is intentionally versioned so Android and Linux can migrate independently.
   Android chat screen through AES-256-GCM ciphertext in the replicated feeds.
 - Linux now creates and stores a separate Pear X25519 identity in Secret
   Service, derives the same pairwise HKDF material, and reads/writes signed V3
-  contact cards. Its Bare Kit C host and chat UI cutover are still outstanding.
+  contact cards. A Linux Rust IPC framing codec is under review; it is not yet
+  the Bare Kit C host, worker lifecycle bridge or GTK chat UI cutover. Those
+  integration steps remain outstanding.
 - Voice calls and other real-time media have not yet been migrated to Pear.
 - The worker cannot start discovery until the native host supplies a valid
   local keypair and verified per-contact conversation keys.
