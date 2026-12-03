@@ -54,6 +54,10 @@ impl PearIdentity {
         OpenOptions::new().read(true).open(&path)
             .and_then(|mut file| file.read_to_end(&mut protected))
             .map_err(|error| format!("Could not read protected Pear identity: {error}"))?;
+        if protected.is_empty() || protected.len() > MAX_PROTECTED {
+            protected.zeroize();
+            return Err("Protected Pear identity changed to an invalid size while being read.".into());
+        }
         let plaintext_result = unprotect(&protected);
         protected.zeroize();
         let mut plaintext = plaintext_result?;
@@ -133,6 +137,9 @@ fn identity_path() -> Result<PathBuf, String> {
 }
 
 fn protect(plaintext: &[u8]) -> Result<Vec<u8>, String> {
+    if plaintext.is_empty() || plaintext.len() > MAX_PROTECTED {
+        return Err("Pear identity data is outside the permitted size.".into());
+    }
     let input = CRYPT_INTEGER_BLOB { cbData: plaintext.len() as u32, pbData: plaintext.as_ptr() as *mut u8 };
     let entropy = CRYPT_INTEGER_BLOB { cbData: ENTROPY.len() as u32, pbData: ENTROPY.as_ptr() as *mut u8 };
     let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
@@ -140,7 +147,7 @@ fn protect(plaintext: &[u8]) -> Result<Vec<u8>, String> {
     if ok == 0 {
         return Err(format!("Windows DPAPI could not protect the Pear identity (error {}).", unsafe { GetLastError() }));
     }
-    let result = if output.cbData == 0 || output.cbData as usize > MAX_PROTECTED {
+    let result = if output.pbData.is_null() || output.cbData == 0 || output.cbData as usize > MAX_PROTECTED {
         Err("Windows DPAPI returned an invalid protected identity size.".into())
     } else {
         Ok(unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec())
