@@ -3,7 +3,7 @@
 TomChat is a decentralised peer-to-peer messaging prototype with native clients:
 
 - **Android:** Kotlin, Jetpack Compose and Material 3, embedding the shared Pear/Bare P2P worker.
-- **Linux desktop:** Rust, GTK4 and libadwaita, with the shared Bare Kit C-API host, Secret Service Pear identity provisioning, signed V3 contact verification, trusted-peer key derivation, AES-GCM message sending and replicated history display integrated on the development branch. Real-device replication and reconnect validation remain outstanding.
+- **Linux desktop:** Rust, GTK4 and libadwaita, with the shared Bare Kit C-API host, Secret Service Pear identity provisioning, signed V3 contact verification, trusted-peer key derivation, AES-GCM message sending and bounded recent-history display integrated on the development branch. Older-history pagination and real-device replication/reconnect validation remain outstanding.
 - **Windows:** native Rust console host using the same Bare Kit host and IPC modules, with DPAPI-protected Pear X25519 transport identity and worker provisioning. Signed V3 contact cards, protected trusted contacts and a native conversation UI remain outstanding.
 
 There is no TomChat application server, central account service, TURN relay, hosted discovery service, push gateway, central directory or hosted message store. The target architecture uses Pear/Bare, Hyperswarm and replicated peer data; peers connect directly when the network permits it. Direct connectivity is best-effort: carrier NAT, firewalls, network policy and device sleep can prevent connections.
