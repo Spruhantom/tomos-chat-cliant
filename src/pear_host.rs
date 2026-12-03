@@ -7,6 +7,7 @@
 use crate::pear_ipc::FrameDecoder;
 use crate::pear_protocol::{decode_events, WorkerCommand, WorkerEvent};
 use libloading::Library;
+use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -28,6 +29,18 @@ type WorkletOnExit = unsafe extern "C" fn(*mut c_void, Option<WorkletExitCallbac
 const IPC_WOULD_BLOCK: c_int = -1;
 const IPC_ERROR: c_int = -2;
 const MAX_READ_BYTES: usize = 64 * 1024;
+const MAX_PENDING_WRITE_BYTES: usize = 1024 * 1024;
+
+struct PendingWrite {
+    bytes: Vec<u8>,
+    offset: usize,
+}
+
+impl Drop for PendingWrite {
+    fn drop(&mut self) {
+        self.bytes.zeroize();
+    }
+}
 
 pub struct BareKitHost {
     // Keep the library alive for as long as any function pointer/worklet exists.
@@ -39,6 +52,8 @@ pub struct BareKitHost {
     ipc_end: IpcEnd,
     ipc_read: IpcRead,
     ipc_write: IpcWrite,
+    pending_writes: VecDeque<PendingWrite>,
+    pending_bytes: usize,
     exit_state: Arc<(Mutex<bool>, Condvar)>,
     decoder: FrameDecoder,
 }
@@ -128,6 +143,8 @@ impl BareKitHost {
                 ipc_end,
                 ipc_read,
                 ipc_write,
+                pending_writes: VecDeque::new(),
+                pending_bytes: 0,
                 exit_state,
                 decoder: FrameDecoder::new(),
             })
@@ -153,34 +170,53 @@ impl BareKitHost {
         Self::start(&bundle, &storage)
     }
 
-    /// Send one validated typed command. IPC writes are bounded and retry on backpressure.
+    /// Queue one validated command and flush as much as Bare IPC accepts.
+    /// Backpressure never blocks the GTK/Win32 UI thread; pending frames are
+    /// resumed by subsequent calls to poll_events().
     pub fn send(&mut self, command: &WorkerCommand) -> Result<(), String> {
-        let mut frame = command.encode()?;
-        let result = (|| {
-            let deadline = Instant::now() + Duration::from_secs(2);
-            let mut offset = 0;
-            while offset < frame.len() {
-                let written = unsafe {
-                    (self.ipc_write)(self.ipc, frame[offset..].as_ptr().cast(), frame.len() - offset)
-                };
-                if written > 0 {
-                    offset += written as usize;
-                } else if written == IPC_WOULD_BLOCK && Instant::now() < deadline {
-                    thread::sleep(Duration::from_millis(2));
-                } else if written == IPC_ERROR {
-                    return Err("Pear worker IPC is closed.".into());
-                } else {
-                    return Err("Pear worker IPC write timed out or failed.".into());
+        let frame = command.encode()?;
+        if self.pending_bytes.saturating_add(frame.len()) > MAX_PENDING_WRITE_BYTES {
+            return Err("Pear worker IPC write queue is full; retry after it drains.".into());
+        }
+        self.pending_bytes += frame.len();
+        self.pending_writes.push_back(PendingWrite { bytes: frame, offset: 0 });
+        self.flush_pending()
+    }
+
+    fn flush_pending(&mut self) -> Result<(), String> {
+        loop {
+            let Some(front) = self.pending_writes.front_mut() else {
+                return Ok(());
+            };
+            let remaining = &front.bytes[front.offset..];
+            let written = unsafe {
+                (self.ipc_write)(self.ipc, remaining.as_ptr().cast(), remaining.len())
+            };
+            if written > 0 {
+                let accepted = written as usize;
+                if accepted > remaining.len() {
+                    self.pending_writes.clear();
+                    self.pending_bytes = 0;
+                    return Err("Bare Kit reported an invalid IPC write length.".into());
                 }
+                front.offset += accepted;
+                self.pending_bytes = self.pending_bytes.saturating_sub(accepted);
+                if front.offset == front.bytes.len() {
+                    self.pending_writes.pop_front();
+                }
+            } else if written == IPC_WOULD_BLOCK {
+                return Ok(());
+            } else {
+                self.pending_writes.clear();
+                self.pending_bytes = 0;
+                return Err("Pear worker IPC is closed or failed.".into());
             }
-            Ok(())
-        })();
-        frame.zeroize();
-        result
+        }
     }
 
     /// Drain currently available worker events without blocking the GTK/Win32 UI thread.
     pub fn poll_events(&mut self) -> Result<Vec<WorkerEvent>, String> {
+        self.flush_pending()?;
         let mut bytes = Vec::new();
         let mut buffer = vec![0u8; MAX_READ_BYTES];
         loop {
@@ -207,9 +243,14 @@ impl BareKitHost {
 
 impl Drop for BareKitHost {
     fn drop(&mut self) {
-        // Ask the worker to close its stores and swarm cleanly, then half-close
-        // the host IPC side so the Bare event loop can exit naturally.
+        // Ask the worker to close its stores and swarm cleanly. Flush the close
+        // command for a short bounded period before half-closing the IPC side.
         let _ = self.send(&WorkerCommand::Close);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !self.pending_writes.is_empty() && Instant::now() < deadline {
+            let _ = self.flush_pending();
+            thread::sleep(Duration::from_millis(2));
+        }
         unsafe { (self.ipc_end)(self.ipc); }
 
         let (lock, wake) = &*self.exit_state;
