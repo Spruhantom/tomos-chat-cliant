@@ -3,7 +3,7 @@
 TomChat is a decentralised peer-to-peer messaging prototype with native clients:
 
 - **Android:** Kotlin, Jetpack Compose and Material 3, embedding the shared Pear/Bare P2P worker.
-- **Linux desktop:** Rust, GTK4 and libadwaita, with the shared Bare Kit C-API host, Secret Service Pear identity provisioning, signed V3 contact verification, trusted-peer key derivation, AES-GCM message sending and bounded recent-history display integrated on the development branch. Older-history pagination and real-device replication/reconnect validation remain outstanding.
+- **Linux desktop:** Rust, GTK4 and libadwaita, with the shared Bare Kit C-API host, Secret Service Pear identity provisioning, signed V3 contact verification, trusted-peer key derivation, AES-GCM message sending and bounded history display. Cursor-based older-history pages are implemented on the development branch; real-device replication/reconnect validation remains outstanding.
 - **Windows:** native Rust console host using the same Bare Kit host and IPC modules, with DPAPI-protected Pear X25519 transport identity and worker provisioning. Signed V3 contact cards, protected trusted contacts and a native conversation UI remain outstanding.
 
 There is no TomChat application server, central account service, TURN relay, hosted discovery service, push gateway, central directory or hosted message store. The target architecture uses Pear/Bare, Hyperswarm and replicated peer data; peers connect directly when the network permits it. Direct connectivity is best-effort: carrier NAT, firewalls, network policy and device sleep can prevent connections.
@@ -95,9 +95,9 @@ These are prototype implementations, not a security audit. See [architecture](do
 Pear/Bare is TomChat's sole target P2P backend. The native Android Kotlin/Compose and Linux Rust/GTK4 interfaces remain; the shared Bare worker provides peer discovery, encrypted transport and replicated storage using Hyperswarm, Hypercore/Corestore and Hyperbee.
 
 - Android embeds Bare Kit, starts the shared worker, provisions a Pear transport identity using Android Keystore, issues signed V3 contact cards and routes the chat UI through encrypted Pear replication.
-- Linux has Pear identity generation/storage, signed V3 contact cards and the Rust IPC framing foundation under development. The Bare Kit C host, worker lifecycle integration and GTK chat UI cutover are not yet complete.
+- Linux provisions the Bare Kit worker from the desktop keyring, verifies signed V3 contacts, sends AES-GCM ciphertext and displays bounded recent history. Cursor-based older-history pagination is now implemented in the development branch; real-device replication and reconnection acceptance tests remain outstanding.
 - Voice and media call signalling still require migration to Pear. The legacy Noise transport is transitional migration code, not a supported fallback.
-- The current Pear implementation is experimental. Do not claim production readiness or complete cross-platform interoperability until replication, reconnect, identity migration and physical device acceptance tests pass.
+- History uses a timestamp-prefixed secondary index and exclusive cursors across the two peer feeds. Each device indexes only its own writer feed and backfills its own existing records, preserving feed ownership; both peers should run the updated worker for complete history pagination. The current Pear implementation is experimental. Do not claim production readiness or complete cross-platform interoperability until replication, reconnect, identity migration and physical device acceptance tests pass.
 
 The Pear-backed Android client requires Android 10 (API 29) or newer. See [the Pear P2P migration plan](docs/pear-p2p-migration.md) for architecture, compatibility requirements and acceptance gates.
 
