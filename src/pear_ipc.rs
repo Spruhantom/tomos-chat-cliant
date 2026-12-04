@@ -9,10 +9,7 @@ pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 const HEADER_BYTES: usize = 4;
 
 /// Encode one protocol-v1 JSON object with a four-byte big-endian length prefix.
-pub fn encode_frame(
-    message_type: &str,
-    payload: Map<String, Value>,
-) -> Result<Vec<u8>, String> {
+pub fn encode_frame(message_type: &str, payload: Map<String, Value>) -> Result<Vec<u8>, String> {
     if message_type.trim().is_empty() {
         return Err("Pear worker message type is required".to_string());
     }
@@ -108,10 +105,6 @@ impl FrameDecoder {
             }
         }
         Ok(messages)
-    }
-
-    pub fn has_pending_data(&self) -> bool {
-        !self.pending.is_empty()
     }
 }
 
