@@ -572,8 +572,9 @@ fn build_contacts(app: &adw::Application) {
             Ok(updated) => {
                 *import_contacts.borrow_mut() = updated;
                 populate_contact_picker(&picker_for_import, &import_contacts.borrow());
-                if worker_config_sent_for_import.get() {
-                    if parsed_card.pear_transport_public_key.is_some() {
+                if worker_config_sent_for_import.get()
+                    && parsed_card.pear_transport_public_key.is_some()
+                {
                         if let (Some(worker), Some(local)) = (
                             worker_for_import.borrow_mut().as_mut(),
                             pear_for_import.borrow().as_ref(),
@@ -583,7 +584,6 @@ fn build_contacts(app: &adw::Application) {
                                 return;
                             }
                         }
-                    }
                 }
                 buffer.set_text("");
                 confirm_for_import.set_active(false);
@@ -1066,7 +1066,7 @@ fn trust_pear_contact(
     })?;
     let material = identity.derive(&remote_key)
         .map_err(|error| format!("Could not derive trusted conversation key: {error}"))?;
-    let mut peer = TrustedPeer {
+    let peer = TrustedPeer {
         transport_key: hex_encode_bytes(&remote_key),
         conversation_key: hex_encode_bytes(&material.conversation_key),
     };
