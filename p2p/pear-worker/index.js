@@ -12,14 +12,14 @@ const goodbye = require('graceful-goodbye')
 const path = require('bare-path')
 const storage = require('bare-storage')
 const { isBareKit } = require('which-runtime')
-const { FrameDecoder, frame, HISTORY_INDEX_PREFIX, historyIndexKey, paginateHistoryEntries, validateHistoryCursor } = require('./protocol')
+const { FrameDecoder, frame, historyIndexKey, paginateHistoryEntries, validateHistoryCursor } = require('./protocol')
+const { ensureHistoryIndex } = require('./history-index')
 
 const argv = (index) => Bare.argv[index + (isBareKit ? 0 : 2)]
 const storageDir = argv(0) || storage.persistent()
 const decoder = new FrameDecoder()
 const HISTORY_PAGE_SIZE = 40
 const HISTORY_RESPONSE_BYTES = 48 * 1024
-const HISTORY_INDEX_MARKER = 'meta:history-index-v1'
 let commandQueue = Promise.resolve()
 const conversations = new Map()
 const openingConversations = new Map()
@@ -41,24 +41,7 @@ function decodeKey (value, label) {
   return Buffer.from(value, 'hex')
 }
 
-async function ensureHistoryIndex (bee) {
-  const marker = await bee.get(HISTORY_INDEX_MARKER)
-  if (marker && marker.value && marker.value.version === 1) return
 
-  // Upgrade existing UUID-keyed messages once. Message IDs are random, so
-  // timestamp ordering lives in a dedicated lexicographic secondary index.
-  const legacy = []
-  for await (const entry of bee.createReadStream()) {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entry.key)) continue
-    const record = entry.value
-    if (!record || typeof record.id !== 'string' || !Number.isSafeInteger(record.createdAt) || record.createdAt < 0) continue
-    legacy.push(record)
-  }
-  for (const record of legacy) {
-    await bee.put(historyIndexKey(record.createdAt, record.id), record)
-  }
-  await bee.put(HISTORY_INDEX_MARKER, { version: 1 })
-}
 
 async function ensureConversation (transportKey) {
   const existing = conversations.get(transportKey)
