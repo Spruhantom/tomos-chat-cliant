@@ -86,7 +86,9 @@ async function ensureConversation (transportKey) {
         valueEncoding: 'json'
       })
       await Promise.all([localBee.ready(), remoteBee.ready()])
-      await Promise.all([ensureHistoryIndex(localBee), ensureHistoryIndex(remoteBee)])
+      // Only index the local writer feed. A peer must never write into the
+      // other device's replicated feed; that peer builds its own index.
+      await ensureHistoryIndex(localBee)
       const conversation = { store, localBee, remoteBee }
       conversations.set(transportKey, conversation)
       return conversation
