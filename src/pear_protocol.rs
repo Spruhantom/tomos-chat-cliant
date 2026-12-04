@@ -88,10 +88,12 @@ impl fmt::Debug for WorkerCommand {
             Self::ListMessages {
                 transport_key,
                 request_id,
+                cursor,
             } => formatter
                 .debug_struct("ListMessages")
                 .field("transport_key", transport_key)
                 .field("request_id", request_id)
+                .field("has_cursor", &cursor.is_some())
                 .finish(),
             Self::Close => formatter.write_str("Close"),
         }
@@ -350,6 +352,12 @@ fn validate_history_cursor(value: &str) -> Result<(), String> {
     if timestamp.len() != 16 || !timestamp.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err("History cursor timestamp is invalid".into());
     }
+    let timestamp_value = timestamp
+        .parse::<u64>()
+        .map_err(|_| "History cursor timestamp is invalid".to_string())?;
+    if timestamp_value > 9_007_199_254_740_991 {
+        return Err("History cursor timestamp exceeds JavaScript's safe integer range".into());
+    }
     validate_uuid(id, "History cursor message ID")
 }
 
@@ -437,6 +445,26 @@ mod tests {
         assert_eq!(message["transportKey"], KEY_A);
         assert_eq!(message["ciphertext"], "AQID");
         assert_eq!(message["createdAt"], 42);
+    }
+
+    #[test]
+    fn encodes_and_validates_history_cursor() {
+        let cursor = format!("history:{:016}:{}", 42, UUID);
+        let message = decoded_command(WorkerCommand::ListMessages {
+            transport_key: KEY_A.into(),
+            request_id: UUID.into(),
+            cursor: Some(cursor.clone()),
+        });
+        assert_eq!(message["type"], "message:list");
+        assert_eq!(message["cursor"], cursor);
+
+        assert!(WorkerCommand::ListMessages {
+            transport_key: KEY_A.into(),
+            request_id: UUID.into(),
+            cursor: Some("history:not-a-cursor".into()),
+        }
+        .encode()
+        .is_err());
     }
 
     #[test]
