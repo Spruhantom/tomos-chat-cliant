@@ -12,11 +12,14 @@ const goodbye = require('graceful-goodbye')
 const path = require('bare-path')
 const storage = require('bare-storage')
 const { isBareKit } = require('which-runtime')
-const { FrameDecoder, frame } = require('./protocol')
+const { FrameDecoder, frame, HISTORY_INDEX_PREFIX, historyIndexKey, paginateHistoryEntries, validateHistoryCursor } = require('./protocol')
 
 const argv = (index) => Bare.argv[index + (isBareKit ? 0 : 2)]
 const storageDir = argv(0) || storage.persistent()
 const decoder = new FrameDecoder()
+const HISTORY_PAGE_SIZE = 40
+const HISTORY_RESPONSE_BYTES = 48 * 1024
+const HISTORY_INDEX_MARKER = 'meta:history-index-v1'
 let commandQueue = Promise.resolve()
 const conversations = new Map()
 const openingConversations = new Map()
@@ -36,6 +39,25 @@ function decodeKey (value, label) {
     throw new Error(label + ' must be a 32-byte hexadecimal key')
   }
   return Buffer.from(value, 'hex')
+}
+
+async function ensureHistoryIndex (bee) {
+  const marker = await bee.get(HISTORY_INDEX_MARKER)
+  if (marker && marker.value && marker.value.version === 1) return
+
+  // Upgrade existing UUID-keyed messages once. Message IDs are random, so
+  // timestamp ordering lives in a dedicated lexicographic secondary index.
+  const legacy = []
+  for await (const entry of bee.createReadStream()) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entry.key)) continue
+    const record = entry.value
+    if (!record || typeof record.id !== 'string' || !Number.isSafeInteger(record.createdAt) || record.createdAt < 0) continue
+    legacy.push(record)
+  }
+  for (const record of legacy) {
+    await bee.put(historyIndexKey(record.createdAt, record.id), record)
+  }
+  await bee.put(HISTORY_INDEX_MARKER, { version: 1 })
 }
 
 async function ensureConversation (transportKey) {
@@ -64,6 +86,9 @@ async function ensureConversation (transportKey) {
         valueEncoding: 'json'
       })
       await Promise.all([localBee.ready(), remoteBee.ready()])
+      // Only index the local writer feed. A peer must never write into the
+      // other device's replicated feed; that peer builds its own index.
+      await ensureHistoryIndex(localBee)
       const conversation = { store, localBee, remoteBee }
       conversations.set(transportKey, conversation)
       return conversation
@@ -236,7 +261,10 @@ async function handle (message) {
         senderFingerprint: message.senderFingerprint,
         createdAt: message.createdAt
       }
-      await conversation.localBee.put(record.id, record)
+      const batch = conversation.localBee.batch()
+      batch.put(record.id, record)
+      batch.put(historyIndexKey(record.createdAt, record.id), record)
+      await batch.flush()
       emit('message:stored', { transportKey, id: record.id })
       return
     }
@@ -247,32 +275,36 @@ async function handle (message) {
       if (typeof message.requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(message.requestId)) {
         throw new Error('Invalid message history request ID')
       }
+      validateHistoryCursor(message.cursor)
       const conversation = await ensureConversation(transportKey)
-      const byId = new Map()
+      const sources = []
       for (const [bee, writerTransportKey] of [
         [conversation.localBee, localPublicKey.toString('hex')],
         [conversation.remoteBee, transportKey]
       ]) {
-        for await (const entry of bee.createReadStream({ reverse: true, limit: 500 })) {
-          if (!byId.has(entry.key)) byId.set(entry.key, { ...entry.value, writerTransportKey })
+        const options = {
+          gt: HISTORY_INDEX_PREFIX,
+          lt: message.cursor || 'history;',
+          reverse: true,
+          limit: HISTORY_PAGE_SIZE + 1
         }
+        const entries = []
+        for await (const entry of bee.createReadStream(options)) entries.push(entry)
+        sources.push({ writerTransportKey, entries })
       }
-      const ordered = [...byId.values()].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-      // Keep the response below the shared 64 KiB IPC frame ceiling even when
-      // messages approach the maximum ciphertext size. Older pages can be
-      // added later with an explicit cursor instead of risking a fatal frame.
-      const result = []
-      let responseBytes = 0
-      for (let index = ordered.length - 1; index >= 0; index--) {
-        const entry = ordered[index]
-        const entryBytes = Buffer.byteLength(JSON.stringify(entry))
-        if (responseBytes + entryBytes > 48 * 1024) break
-        result.push(entry)
-        responseBytes += entryBytes
-      }
-      result.reverse()
-      const hasMore = result.length < ordered.length || byId.size >= 1000
-      emit('message:list-result', { transportKey, requestId: message.requestId, messages: result, hasMore })
+      const { messages, nextCursor, hasMore } = paginateHistoryEntries(
+        sources,
+        HISTORY_PAGE_SIZE,
+        HISTORY_RESPONSE_BYTES
+      )
+      emit('message:list-result', {
+        transportKey,
+        requestId: message.requestId,
+        cursor: message.cursor || null,
+        nextCursor,
+        messages,
+        hasMore
+      })
       return
     }
 

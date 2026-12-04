@@ -92,6 +92,9 @@ fn build_contacts(app: &adw::Application) {
     let pear_worker_config_sent = Rc::new(Cell::new(false));
     let seen_pear_messages = Rc::new(RefCell::new(HashSet::<String>::new()));
     let last_pear_history_poll = Rc::new(RefCell::new(Instant::now()));
+    let pear_history_cursor = Rc::new(RefCell::new(None::<String>));
+    let pear_history_has_more = Rc::new(Cell::new(false));
+    let pear_history_loading_older = Rc::new(Cell::new(false));
 
     let own_card = gtk::TextView::builder()
         .editable(false)
@@ -182,6 +185,8 @@ fn build_contacts(app: &adw::Application) {
         .min_content_height(180)
         .vexpand(true)
         .build();
+    let load_older_messages = gtk::Button::with_label("Load older messages");
+    load_older_messages.set_sensitive(false);
     let message_input = gtk::Entry::builder()
         .placeholder_text("Write an encrypted message…")
         .hexpand(true)
@@ -191,6 +196,21 @@ fn build_contacts(app: &adw::Application) {
     let message_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     message_row.append(&message_input);
     message_row.append(&send);
+
+    let reset_history_cursor = pear_history_cursor.clone();
+    let reset_history_has_more = pear_history_has_more.clone();
+    let reset_history_loading = pear_history_loading_older.clone();
+    let reset_history_button = load_older_messages.clone();
+    let reset_history_view = chat_view.clone();
+    let reset_seen_messages = seen_pear_messages.clone();
+    contact_picker.connect_changed(move |_| {
+        *reset_history_cursor.borrow_mut() = None;
+        reset_history_has_more.set(false);
+        reset_history_loading.set(false);
+        reset_history_button.set_sensitive(false);
+        reset_history_view.buffer().set_text("");
+        reset_seen_messages.borrow_mut().clear();
+    });
 
     let contacts_page = gtk::Box::new(gtk::Orientation::Vertical, 14);
     contacts_page.set_margin_top(24);
@@ -243,6 +263,7 @@ fn build_contacts(app: &adw::Application) {
     chat_intro.set_wrap(true);
     chat_intro.set_xalign(0.0);
     chat_page.append(&chat_intro);
+    chat_page.append(&load_older_messages);
     chat_page.append(&chat_scroll);
     chat_page.append(&message_row);
 
@@ -753,6 +774,59 @@ fn build_contacts(app: &adw::Application) {
         glib::ControlFlow::Continue
     });
 
+    let older_worker = pear_worker.clone();
+    let older_configured = pear_worker_configured.clone();
+    let older_cursor = pear_history_cursor.clone();
+    let older_loading = pear_history_loading_older.clone();
+    let older_button = load_older_messages.clone();
+    let older_contacts = contacts.clone();
+    let older_picker = contact_picker.clone();
+    let older_status = status.clone();
+    load_older_messages.connect_clicked(move |_| {
+        if older_loading.get() || !older_configured.get() {
+            return;
+        }
+        let Some(cursor) = older_cursor.borrow().clone() else {
+            older_status.set_text("There are no older Pear messages to load yet.");
+            return;
+        };
+        let Some(contact) = selected_contact(&older_picker, &older_contacts.borrow()) else {
+            older_status.set_text("Select a trusted Pear contact before loading history.");
+            return;
+        };
+        let Some(remote_key) = contact.pear_transport_public_key else {
+            return;
+        };
+        let request_id = match new_message_id() {
+            Ok(id) => id,
+            Err(error) => {
+                older_status.set_text(&error);
+                return;
+            }
+        };
+        let result = older_worker
+            .borrow_mut()
+            .as_mut()
+            .ok_or_else(|| "Pear worker is unavailable.".to_string())
+            .and_then(|host| {
+                host.send(&WorkerCommand::ListMessages {
+                    transport_key: hex_encode_bytes(&remote_key),
+                    request_id,
+                    cursor: Some(cursor),
+                })
+            });
+        match result {
+            Ok(()) => {
+                older_loading.set(true);
+                older_button.set_sensitive(false);
+                older_status.set_text("Loading older encrypted messages from your peer feeds…");
+            }
+            Err(error) => {
+                older_status.set_text(&format!("Could not request older Pear history: {error}"))
+            }
+        }
+    });
+
     let send_worker = pear_worker.clone();
     let send_configured = pear_worker_configured.clone();
     let send_identity = pear_identity.clone();
@@ -843,6 +917,10 @@ fn build_contacts(app: &adw::Application) {
             let history_view = chat_view.clone();
             let seen_messages = seen_pear_messages.clone();
             let last_history_poll = last_pear_history_poll.clone();
+            let history_cursor = pear_history_cursor.clone();
+            let history_has_more = pear_history_has_more.clone();
+            let history_loading = pear_history_loading_older.clone();
+            let older_button = load_older_messages.clone();
             let send_button = send.clone();
             glib::timeout_add_local(Duration::from_millis(100), move || {
                 let mut host_ref = worker.borrow_mut();
@@ -871,26 +949,34 @@ fn build_contacts(app: &adw::Application) {
                                 }
                                 pear_protocol::WorkerEvent::MessageListResult {
                                     transport_key,
+                                    cursor,
+                                    next_cursor,
                                     messages,
                                     has_more,
                                     ..
                                 } => {
-                                    if has_more {
-                                        worker_status.set_text("Showing the most recent Pear history slice; older-history pagination is still to come.");
-                                    }
-                                    let contact = trusted_contacts
-                                        .borrow()
-                                        .iter()
-                                        .find(|contact| {
-                                            contact
-                                                .pear_transport_public_key
-                                                .map(|key| hex_encode_bytes(&key) == transport_key)
-                                                .unwrap_or(false)
-                                        })
-                                        .cloned();
-                                    let Some(contact) = contact else {
+                                    let contact =
+                                        selected_contact(&picker, &trusted_contacts.borrow());
+                                    let Some(contact) = contact.filter(|contact| {
+                                        contact
+                                            .pear_transport_public_key
+                                            .map(|key| hex_encode_bytes(&key) == transport_key)
+                                            .unwrap_or(false)
+                                    }) else {
                                         continue;
                                     };
+                                    let older_page = cursor.is_some();
+                                    if older_page {
+                                        history_loading.set(false);
+                                    }
+                                    if older_page || history_cursor.borrow().is_none() {
+                                        if next_cursor.is_some() {
+                                            *history_cursor.borrow_mut() = next_cursor;
+                                        }
+                                        history_has_more.set(has_more);
+                                        older_button
+                                            .set_sensitive(has_more && !history_loading.get());
+                                    }
                                     let Some(remote_key) = contact.pear_transport_public_key else {
                                         continue;
                                     };
@@ -914,6 +1000,7 @@ fn build_contacts(app: &adw::Application) {
                                         .unwrap_or_default();
                                     let local_transport =
                                         hex_encode_bytes(local_identity.public_key());
+                                    let mut decoded_messages = Vec::new();
                                     for message in messages {
                                         if !seen_messages.borrow_mut().insert(message.id.clone()) {
                                             continue;
@@ -944,14 +1031,27 @@ fn build_contacts(app: &adw::Application) {
                                                 } else {
                                                     contact.display_name.clone()
                                                 };
-                                                append_chat_line(&history_view, &sender, &plaintext);
+                                                decoded_messages.push((sender, plaintext));
                                             }
                                             Err(error) => worker_status.set_text(&format!("Could not decrypt replicated Pear message: {error}")),
+                                        }
+                                    }
+                                    if older_page {
+                                        for (sender, plaintext) in
+                                            decoded_messages.into_iter().rev()
+                                        {
+                                            prepend_chat_line(&history_view, &sender, &plaintext);
+                                        }
+                                    } else {
+                                        for (sender, plaintext) in decoded_messages {
+                                            append_chat_line(&history_view, &sender, &plaintext);
                                         }
                                     }
                                 }
                                 pear_protocol::WorkerEvent::BackendError { message }
                                 | pear_protocol::WorkerEvent::BackendFatal { message } => {
+                                    history_loading.set(false);
+                                    older_button.set_sensitive(history_has_more.get());
                                     worker_status
                                         .set_text(&format!("Pear worker error: {message}"));
                                 }
@@ -988,6 +1088,7 @@ fn build_contacts(app: &adw::Application) {
                                     let command = WorkerCommand::ListMessages {
                                         transport_key: hex_encode_bytes(&remote_key),
                                         request_id,
+                                        cursor: None,
                                     };
                                     if let Err(error) = host.send(&command) {
                                         worker_status.set_text(&format!(
@@ -1221,4 +1322,10 @@ fn append_chat_line(view: &gtk::TextView, sender: &str, message: &str) {
     let buffer = view.buffer();
     let mut end = buffer.end_iter();
     buffer.insert(&mut end, &format!("{sender}: {message}\n"));
+}
+
+fn prepend_chat_line(view: &gtk::TextView, sender: &str, message: &str) {
+    let buffer = view.buffer();
+    let mut start = buffer.start_iter();
+    buffer.insert(&mut start, &format!("{sender}: {message}\n"));
 }

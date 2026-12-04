@@ -43,6 +43,7 @@ pub enum WorkerCommand {
     ListMessages {
         transport_key: String,
         request_id: String,
+        cursor: Option<String>,
     },
     Close,
 }
@@ -87,10 +88,12 @@ impl fmt::Debug for WorkerCommand {
             Self::ListMessages {
                 transport_key,
                 request_id,
+                cursor,
             } => formatter
                 .debug_struct("ListMessages")
                 .field("transport_key", transport_key)
                 .field("request_id", request_id)
+                .field("has_cursor", &cursor.is_some())
                 .finish(),
             Self::Close => formatter.write_str("Close"),
         }
@@ -189,12 +192,16 @@ impl WorkerCommand {
             Self::ListMessages {
                 transport_key,
                 request_id,
+                cursor,
             } => {
                 validate_key(transport_key, "Peer key")?;
                 validate_uuid(request_id, "History request ID")?;
+                if let Some(cursor) = cursor {
+                    validate_history_cursor(cursor)?;
+                }
                 (
                     "message:list",
-                    json!({ "transportKey": transport_key, "requestId": request_id }),
+                    json!({ "transportKey": transport_key, "requestId": request_id, "cursor": cursor }),
                 )
             }
             Self::Close => ("backend:close", json!({})),
@@ -270,6 +277,10 @@ pub enum WorkerEvent {
         request_id: String,
         messages: Vec<StoredMessage>,
         #[serde(default)]
+        cursor: Option<String>,
+        #[serde(rename = "nextCursor", default)]
+        next_cursor: Option<String>,
+        #[serde(default)]
         has_more: bool,
     },
     #[serde(rename = "backend:error")]
@@ -329,6 +340,25 @@ fn validate_uuid(value: &str, label: &str) -> Result<(), String> {
         return Err(format!("{label} must be a UUID"));
     }
     Ok(())
+}
+
+fn validate_history_cursor(value: &str) -> Result<(), String> {
+    let Some(body) = value.strip_prefix("history:") else {
+        return Err("History cursor has an invalid prefix".into());
+    };
+    let Some((timestamp, id)) = body.split_once(':') else {
+        return Err("History cursor is malformed".into());
+    };
+    if timestamp.len() != 16 || !timestamp.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err("History cursor timestamp is invalid".into());
+    }
+    let timestamp_value = timestamp
+        .parse::<u64>()
+        .map_err(|_| "History cursor timestamp is invalid".to_string())?;
+    if timestamp_value > 9_007_199_254_740_991 {
+        return Err("History cursor timestamp exceeds JavaScript's safe integer range".into());
+    }
+    validate_uuid(id, "History cursor message ID")
 }
 
 fn validate_fingerprint(value: &str) -> Result<(), String> {
@@ -415,6 +445,26 @@ mod tests {
         assert_eq!(message["transportKey"], KEY_A);
         assert_eq!(message["ciphertext"], "AQID");
         assert_eq!(message["createdAt"], 42);
+    }
+
+    #[test]
+    fn encodes_and_validates_history_cursor() {
+        let cursor = format!("history:{:016}:{}", 42, UUID);
+        let message = decoded_command(WorkerCommand::ListMessages {
+            transport_key: KEY_A.into(),
+            request_id: UUID.into(),
+            cursor: Some(cursor.clone()),
+        });
+        assert_eq!(message["type"], "message:list");
+        assert_eq!(message["cursor"], cursor);
+
+        assert!(WorkerCommand::ListMessages {
+            transport_key: KEY_A.into(),
+            request_id: UUID.into(),
+            cursor: Some("history:not-a-cursor".into()),
+        }
+        .encode()
+        .is_err());
     }
 
     #[test]
