@@ -1,0 +1,90 @@
+name: Desktop Pear host
+
+on:
+  push:
+    branches: [main, "feat/desktop-pear-barekit-host"]
+    paths:
+      - "src/**"
+      - "windows/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "p2p/pear-worker/**"
+      - "docs/pear-p2p-migration.md"
+      - ".github/workflows/desktop-pear-host.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "windows/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "p2p/pear-worker/**"
+      - "docs/pear-p2p-migration.md"
+      - ".github/workflows/desktop-pear-host.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux GTK and Pear host checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install GTK build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgtk-4-dev libadwaita-1-dev libsecret-1-dev
+      - name: Check shared Pear protocol formatting
+        run: rustfmt --check --edition 2021 src/pear_ipc.rs src/pear_protocol.rs
+      - name: Run Linux client tests
+        run: cargo test
+
+  windows:
+    name: Windows native client checks
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check shared Pear protocol formatting
+        run: rustfmt --check --edition 2021 src/pear_ipc.rs src/pear_protocol.rs
+      - name: Run Windows client tests
+        run: cargo test --manifest-path windows/Cargo.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Pear worker dependencies
+        working-directory: p2p/pear-worker
+        run: npm install --no-audit --no-fund
+      - name: Build Windows Pear worker bundle
+        working-directory: p2p/pear-worker
+        run: npx --no-install bare-pack --host win32-x64 --linked --out "$env:RUNNER_TEMP/pear-worker.bundle" index.js
+      - name: Link Windows Pear native addons
+        working-directory: p2p/pear-worker
+        run: npx --no-install bare-link --host win32-x64 --out "$env:RUNNER_TEMP/pear-addons" index.js
+
+  worker:
+    name: Pear worker protocol checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install worker dependencies
+        working-directory: p2p/pear-worker
+        run: npm install --no-audit --no-fund
+      - name: Lint worker
+        working-directory: p2p/pear-worker
+        run: npm run lint
+      - name: Validate desktop packaging script
+        run: bash -n p2p/pear-worker/build-desktop.sh
+      - name: Build Linux Pear worker bundle
+        working-directory: p2p/pear-worker
+        run: npx --no-install bare-pack --host linux-x64 --linked --out "$RUNNER_TEMP/pear-worker.bundle" index.js
+      - name: Link Linux Pear native addons
+        working-directory: p2p/pear-worker
+        run: npx --no-install bare-link --host linux-x64 --out "$RUNNER_TEMP/pear-addons" index.js
+      - name: Test worker protocol
+        working-directory: p2p/pear-worker
+        run: npm test

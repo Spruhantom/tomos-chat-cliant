@@ -3,12 +3,12 @@
 TomChat is a decentralised peer-to-peer messaging prototype with native clients:
 
 - **Android:** Kotlin, Jetpack Compose and Material 3, embedding the shared Pear/Bare P2P worker.
-- **Linux desktop:** Rust, GTK4 and libadwaita; Pear identity and protocol foundations are present, while the Bare Kit C host and chat UI cutover remain in development.
-- **Windows:** a native Rust client is planned, but the earlier Noise-based prototype must be migrated to Pear before it can be treated as part of the supported architecture.
+- **Linux desktop:** Rust, GTK4 and libadwaita, with the shared Bare Kit C-API host, Secret Service Pear identity provisioning, signed V3 contact verification, trusted-peer key derivation, AES-GCM message sending and bounded recent-history display integrated on the development branch. Older-history pagination and real-device replication/reconnect validation remain outstanding.
+- **Windows:** native Rust console host using the same Bare Kit host and IPC modules, with DPAPI-protected Pear X25519 transport identity and worker provisioning. Signed V3 contact cards, protected trusted contacts and a native conversation UI remain outstanding.
 
 There is no TomChat application server, central account service, TURN relay, hosted discovery service, push gateway, central directory or hosted message store. The target architecture uses Pear/Bare, Hyperswarm and replicated peer data; peers connect directly when the network permits it. Direct connectivity is best-effort: carrier NAT, firewalls, network policy and device sleep can prevent connections.
 
-> **Development status:** This is a pre-release prototype. The Pear/Bare migration foundation is on main and the latest Android, worker and Rust CI runs passed. Linux host integration, end-to-end replication/reconnect validation, voice/media migration, physical cross-platform testing and an independent security review remain outstanding. Do not use it for sensitive or emergency communications, and do not describe it as production-ready or independently audited.
+> **Development status:** This is a pre-release prototype. The Pear/Bare migration foundation is on main and the latest Android, worker and Rust CI runs passed. Linux real-device replication/reconnect validation, Windows signed-contact and native UI integration, voice/media migration, physical cross-platform testing and an independent security review remain outstanding. Do not use it for sensitive or emergency communications, and do not describe it as production-ready or independently audited.
 
 ## Install
 

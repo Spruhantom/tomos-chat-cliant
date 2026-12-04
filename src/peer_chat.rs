@@ -21,15 +21,6 @@ impl PeerChat {
         Ok(Self { outgoing, incoming })
     }
 
-    pub fn send(&self, message: String) -> Result<(), String> {
-        if message.trim().is_empty() {
-            return Err("Message cannot be empty.".into());
-        }
-        self.outgoing
-            .send(Some(message.into_bytes()))
-            .map_err(|_| "Peer connection is closed.".to_string())
-    }
-
     pub fn try_receive(&self) -> Option<Result<String, String>> {
         match self.incoming.try_recv() {
             Ok(message) => Some(message),

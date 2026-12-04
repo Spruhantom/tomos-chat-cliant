@@ -82,6 +82,10 @@ impl SigningIdentity {
         &self.public_key_der
     }
 
+    pub fn fingerprint(&self) -> String {
+        fingerprint(&self.public_key_der)
+    }
+
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, ContactCardError> {
         let pair = EcdsaKeyPair::from_pkcs8(
             &ECDSA_P256_SHA256_ASN1_SIGNING,
@@ -382,6 +386,7 @@ impl ContactCard {
         Ok(card)
     }
 
+    #[cfg(test)]
     pub fn is_noise_compatible(&self) -> bool {
         self.noise_static_public_key.is_some() && self.verify().is_ok()
     }

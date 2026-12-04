@@ -24,6 +24,7 @@ const trustedPeers = new Map()
 const activeConnections = new Map()
 let swarm = null
 let localPublicKey = null
+let localSecretKey = null
 let closed = false
 
 function emit (type, payload = {}) {
@@ -90,18 +91,41 @@ async function boot () {
 
 function configureIdentity (message) {
   if (swarm) throw new Error('TomChat Pear identity is already configured')
-  const publicKey = decodeKey(message.publicKey, 'Local public key')
-  const secretKey = decodeKey(message.secretKey, 'Local secret key')
   if (!Array.isArray(message.trustedPeers) || message.trustedPeers.length > 10000) {
+    message.secretKey = ''
     throw new Error('Trusted peer list is invalid')
   }
 
+  const publicKey = decodeKey(message.publicKey, 'Local public key')
+  const encodedSecretKey = message.secretKey
+  message.secretKey = ''
+  const secretKey = decodeKey(encodedSecretKey, 'Local secret key')
+  const decodedPeers = []
+  try {
+    for (const peer of message.trustedPeers) {
+      if (!peer || typeof peer !== 'object') throw new Error('Trusted peer entry is invalid')
+      const remoteKey = decodeKey(peer.transportKey, 'Trusted peer key')
+      const conversationKey = decodeKey(peer.conversationKey, 'Conversation key')
+      peer.transportKey = ''
+      peer.conversationKey = ''
+      decodedPeers.push([remoteKey.toString('hex'), conversationKey])
+    }
+  } catch (error) {
+    secretKey.fill(0)
+    for (const [, conversationKey] of decodedPeers) conversationKey.fill(0)
+    for (const peer of message.trustedPeers) {
+      if (peer && typeof peer === 'object') {
+        peer.transportKey = ''
+        peer.conversationKey = ''
+      }
+    }
+    throw error
+  }
+
   localPublicKey = publicKey
-  for (const peer of message.trustedPeers) {
-    if (!peer || typeof peer !== 'object') throw new Error('Trusted peer entry is invalid')
-    const remoteKey = decodeKey(peer.transportKey, 'Trusted peer key')
-    const conversationKey = decodeKey(peer.conversationKey, 'Conversation key')
-    trustedPeers.set(remoteKey.toString('hex'), conversationKey)
+  localSecretKey = secretKey
+  for (const [transportKey, conversationKey] of decodedPeers) {
+    trustedPeers.set(transportKey, conversationKey)
   }
 
   // The local secret key and pairwise conversation keys are supplied from
@@ -160,7 +184,9 @@ async function handle (message) {
 
     case 'peer:trust': {
       const transportKey = decodeKey(message.transportKey, 'Trusted peer key')
-      const conversationKey = decodeKey(message.conversationKey, 'Conversation key')
+      const encodedConversationKey = message.conversationKey
+      message.conversationKey = ''
+      const conversationKey = decodeKey(encodedConversationKey, 'Conversation key')
       trustedPeers.set(transportKey.toString('hex'), conversationKey)
       emit('peer:trust-added', { transportKey: transportKey.toString('hex') })
       return
@@ -168,10 +194,23 @@ async function handle (message) {
 
     case 'peer:untrust': {
       const transportKey = decodeKey(message.transportKey, 'Peer key').toString('hex')
-      trustedPeers.delete(transportKey)
       const connection = activeConnections.get(transportKey)
       if (connection) connection.destroy()
       activeConnections.delete(transportKey)
+
+      const opening = openingConversations.get(transportKey)
+      if (opening) {
+        try { await opening } catch {}
+      }
+      const conversation = conversations.get(transportKey)
+      try {
+        if (conversation) await conversation.store.close()
+      } finally {
+        if (conversation) conversations.delete(transportKey)
+        const conversationKey = trustedPeers.get(transportKey)
+        if (conversationKey) conversationKey.fill(0)
+        trustedPeers.delete(transportKey)
+      }
       emit('peer:trust-removed', { transportKey })
       return
     }
@@ -218,8 +257,22 @@ async function handle (message) {
           if (!byId.has(entry.key)) byId.set(entry.key, { ...entry.value, writerTransportKey })
         }
       }
-      const result = [...byId.values()].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).slice(-500)
-      emit('message:list-result', { transportKey, requestId: message.requestId, messages: result })
+      const ordered = [...byId.values()].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+      // Keep the response below the shared 64 KiB IPC frame ceiling even when
+      // messages approach the maximum ciphertext size. Older pages can be
+      // added later with an explicit cursor instead of risking a fatal frame.
+      const result = []
+      let responseBytes = 0
+      for (let index = ordered.length - 1; index >= 0; index--) {
+        const entry = ordered[index]
+        const entryBytes = Buffer.byteLength(JSON.stringify(entry))
+        if (responseBytes + entryBytes > 48 * 1024) break
+        result.push(entry)
+        responseBytes += entryBytes
+      }
+      result.reverse()
+      const hasMore = result.length < ordered.length || byId.size >= 1000
+      emit('message:list-result', { transportKey, requestId: message.requestId, messages: result, hasMore })
       return
     }
 
@@ -252,11 +305,24 @@ Bare.IPC.on('end', () => {
 async function shutdown () {
   if (closed) return
   closed = true
-  if (swarm) await swarm.destroy()
-  await Promise.all([...conversations.values()].map(({ store }) => store.close()))
-  conversations.clear()
-  openingConversations.clear()
-  Bare.IPC.end()
+  try {
+    if (swarm) await swarm.destroy()
+  } finally {
+    try {
+      await Promise.allSettled([...openingConversations.values()])
+      await Promise.all([...conversations.values()].map(({ store }) => store.close()))
+    } finally {
+      conversations.clear()
+      openingConversations.clear()
+      if (localSecretKey) {
+        localSecretKey.fill(0)
+        localSecretKey = null
+      }
+      for (const conversationKey of trustedPeers.values()) conversationKey.fill(0)
+      trustedPeers.clear()
+      Bare.IPC.end()
+    }
+  }
 }
 
 goodbye(shutdown)
