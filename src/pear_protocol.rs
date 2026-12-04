@@ -341,17 +341,14 @@ fn validate_uuid(value: &str, label: &str) -> Result<(), String> {
 }
 
 fn validate_history_cursor(value: &str) -> Result<(), String> {
-    let Some((prefix, message_id)) = value.strip_prefix("history:") else {
+    let Some(body) = value.strip_prefix("history:") else {
         return Err("History cursor has an invalid prefix".into());
     };
-    let Some((timestamp, id)) = prefix.split_once(':') else {
+    let Some((timestamp, id)) = body.split_once(':') else {
         return Err("History cursor is malformed".into());
     };
     if timestamp.len() != 16 || !timestamp.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err("History cursor timestamp is invalid".into());
-    }
-    if id != message_id {
-        return Err("History cursor message ID is invalid".into());
     }
     validate_uuid(id, "History cursor message ID")
 }
