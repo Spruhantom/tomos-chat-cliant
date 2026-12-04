@@ -5,13 +5,15 @@ on:
   pull_request:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Install GTK development libraries and shellcheck
         run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-4-dev libadwaita-1-dev shellcheck
       - name: Validate Linux installer syntax
@@ -48,3 +50,17 @@ jobs:
             src/pear_crypto.rs
             src/pear_host.rs
           if-no-files-found: error
+      - name: Commit regenerated lockfile and formatted Rust sources to the PR branch
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock src/main.rs src/pear_crypto.rs src/pear_host.rs
+          if git diff --cached --quiet; then
+            echo "Generated Rust files already match the branch."
+            exit 0
+          fi
+          git commit -m "chore: refresh Cargo.lock and rustfmt output"
+          git push origin "HEAD:${PR_BRANCH}"
