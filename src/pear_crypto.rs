@@ -90,13 +90,17 @@ pub fn decrypt(
 mod tests {
     use super::*;
 
-    const FINGERPRINT: &str = "0123 4567 89AB CDEF 0123 4567 89AB CDEF 0123 4567 89AB CDEF 0123 4567 89AB CDEF";
+    const FINGERPRINT: &str =
+        "0123 4567 89AB CDEF 0123 4567 89AB CDEF 0123 4567 89AB CDEF 0123 4567 89AB CDEF";
 
     #[test]
     fn encrypts_and_decrypts_message_with_metadata_binding() {
         let key = [0x42; 32];
         let ciphertext = encrypt(&key, "hello Pear", "message-1", FINGERPRINT, 1234).unwrap();
-        assert_eq!(decrypt(&key, &ciphertext, "message-1", FINGERPRINT, 1234).unwrap(), "hello Pear");
+        assert_eq!(
+            decrypt(&key, &ciphertext, "message-1", FINGERPRINT, 1234).unwrap(),
+            "hello Pear"
+        );
         assert!(decrypt(&key, &ciphertext, "message-2", FINGERPRINT, 1234).is_err());
         assert!(decrypt(&key, &ciphertext, "message-1", FINGERPRINT, 1235).is_err());
     }

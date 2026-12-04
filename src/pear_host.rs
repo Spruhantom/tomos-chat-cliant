@@ -17,14 +17,22 @@ use zeroize::Zeroize;
 
 type WorkletCreate = unsafe extern "C" fn(*const c_void, *mut *mut c_void) -> c_int;
 type WorkletDestroy = unsafe extern "C" fn(*mut c_void);
-type WorkletStart = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_void, usize, c_int, *const *const c_char) -> c_int;
+type WorkletStart = unsafe extern "C" fn(
+    *mut c_void,
+    *const c_char,
+    *const c_void,
+    usize,
+    c_int,
+    *const *const c_char,
+) -> c_int;
 type IpcCreate = unsafe extern "C" fn(*mut c_void, *mut *mut c_void) -> c_int;
 type IpcDestroy = unsafe extern "C" fn(*mut c_void);
 type IpcEnd = unsafe extern "C" fn(*mut c_void);
 type IpcRead = unsafe extern "C" fn(*mut c_void, *mut c_void, usize) -> c_int;
 type IpcWrite = unsafe extern "C" fn(*mut c_void, *const c_void, usize) -> c_int;
 type WorkletExitCallback = unsafe extern "C" fn(c_int, *mut c_void);
-type WorkletOnExit = unsafe extern "C" fn(*mut c_void, Option<WorkletExitCallback>, *mut c_void) -> c_int;
+type WorkletOnExit =
+    unsafe extern "C" fn(*mut c_void, Option<WorkletExitCallback>, *mut c_void) -> c_int;
 
 const IPC_WOULD_BLOCK: c_int = -1;
 const MAX_READ_BYTES: usize = 64 * 1024;
@@ -61,7 +69,10 @@ impl BareKitHost {
     /// Start the shared worker from a packaged .bundle and a private data path.
     pub fn start(bundle: &Path, storage: &Path) -> Result<Self, String> {
         if !bundle.is_file() {
-            return Err(format!("Pear worker bundle was not found: {}", bundle.display()));
+            return Err(format!(
+                "Pear worker bundle was not found: {}",
+                bundle.display()
+            ));
         }
         std::fs::create_dir_all(storage)
             .map_err(|error| format!("Could not create Pear storage directory: {error}"))?;
@@ -74,27 +85,39 @@ impl BareKitHost {
 
         let library = load_bare_kit()?;
         unsafe {
-            let worklet_create: WorkletCreate = *library.get(b"bare_worklet_create\0")
+            let worklet_create: WorkletCreate = *library
+                .get(b"bare_worklet_create\0")
                 .map_err(|error| format!("Bare Kit is missing bare_worklet_create: {error}"))?;
-            let worklet_destroy: WorkletDestroy = *library.get(b"bare_worklet_destroy\0")
+            let worklet_destroy: WorkletDestroy = *library
+                .get(b"bare_worklet_destroy\0")
                 .map_err(|error| format!("Bare Kit is missing bare_worklet_destroy: {error}"))?;
-            let worklet_start: WorkletStart = *library.get(b"bare_worklet_start\0")
+            let worklet_start: WorkletStart = *library
+                .get(b"bare_worklet_start\0")
                 .map_err(|error| format!("Bare Kit is missing bare_worklet_start: {error}"))?;
-            let ipc_create: IpcCreate = *library.get(b"bare_ipc_create\0")
+            let ipc_create: IpcCreate = *library
+                .get(b"bare_ipc_create\0")
                 .map_err(|error| format!("Bare Kit is missing bare_ipc_create: {error}"))?;
-            let ipc_destroy: IpcDestroy = *library.get(b"bare_ipc_destroy\0")
+            let ipc_destroy: IpcDestroy = *library
+                .get(b"bare_ipc_destroy\0")
                 .map_err(|error| format!("Bare Kit is missing bare_ipc_destroy: {error}"))?;
-            let ipc_end: IpcEnd = *library.get(b"bare_ipc_end\0")
+            let ipc_end: IpcEnd = *library
+                .get(b"bare_ipc_end\0")
                 .map_err(|error| format!("Bare Kit is missing bare_ipc_end: {error}"))?;
-            let ipc_read: IpcRead = *library.get(b"bare_ipc_read\0")
+            let ipc_read: IpcRead = *library
+                .get(b"bare_ipc_read\0")
                 .map_err(|error| format!("Bare Kit is missing bare_ipc_read: {error}"))?;
-            let ipc_write: IpcWrite = *library.get(b"bare_ipc_write\0")
+            let ipc_write: IpcWrite = *library
+                .get(b"bare_ipc_write\0")
                 .map_err(|error| format!("Bare Kit is missing bare_ipc_write: {error}"))?;
-            let worklet_on_exit: WorkletOnExit = *library.get(b"bare_worklet_on_exit\0")
+            let worklet_on_exit: WorkletOnExit = *library
+                .get(b"bare_worklet_on_exit\0")
                 .map_err(|error| format!("Bare Kit is missing bare_worklet_on_exit: {error}"))?;
 
             let mut worklet = std::ptr::null_mut();
-            check_status(worklet_create(std::ptr::null(), &mut worklet), "create Bare worklet")?;
+            check_status(
+                worklet_create(std::ptr::null(), &mut worklet),
+                "create Bare worklet",
+            )?;
             if worklet.is_null() {
                 return Err("Bare Kit returned an empty worklet handle.".into());
             }
@@ -118,16 +141,27 @@ impl BareKitHost {
                 worklet_on_exit(worklet, Some(worklet_exit_callback), callback_state),
                 "register Bare worklet exit callback",
             ) {
-                drop(Arc::from_raw(callback_state as *const (Mutex<bool>, Condvar)));
+                drop(Arc::from_raw(
+                    callback_state as *const (Mutex<bool>, Condvar),
+                ));
                 ipc_destroy(ipc);
                 worklet_destroy(worklet);
                 return Err(error);
             }
 
-            let start_status = worklet_start(worklet, filename.as_ptr(), std::ptr::null(), 0, 1, argv.as_ptr());
+            let start_status = worklet_start(
+                worklet,
+                filename.as_ptr(),
+                std::ptr::null(),
+                0,
+                1,
+                argv.as_ptr(),
+            );
             if let Err(error) = check_status(start_status, "start Pear worker") {
                 let _ = worklet_on_exit(worklet, None, std::ptr::null_mut());
-                drop(Arc::from_raw(callback_state as *const (Mutex<bool>, Condvar)));
+                drop(Arc::from_raw(
+                    callback_state as *const (Mutex<bool>, Condvar),
+                ));
                 ipc_destroy(ipc);
                 worklet_destroy(worklet);
                 return Err(error);
@@ -164,7 +198,9 @@ impl BareKitHost {
                 let candidate = exe.parent()?.join("pear-worker.bundle");
                 candidate.is_file().then_some(candidate)
             })
-            .ok_or_else(|| "Set TOMCHAT_PEAR_WORKER_BUNDLE to the packaged Pear worker bundle.".to_string())?;
+            .ok_or_else(|| {
+                "Set TOMCHAT_PEAR_WORKER_BUNDLE to the packaged Pear worker bundle.".to_string()
+            })?;
         let storage = platform_storage_dir()?;
         Self::start(&bundle, &storage)
     }
@@ -179,7 +215,10 @@ impl BareKitHost {
             return Err("Pear worker IPC write queue is full; retry after it drains.".into());
         }
         self.pending_bytes += frame.len();
-        self.pending_writes.push_back(PendingWrite { bytes: frame, offset: 0 });
+        self.pending_writes.push_back(PendingWrite {
+            bytes: frame,
+            offset: 0,
+        });
         self.flush_pending()
     }
 
@@ -225,7 +264,8 @@ impl BareKitHost {
         let mut bytes = Vec::new();
         let mut buffer = vec![0u8; MAX_READ_BYTES];
         loop {
-            let read = unsafe { (self.ipc_read)(self.ipc, buffer.as_mut_ptr().cast(), buffer.len()) };
+            let read =
+                unsafe { (self.ipc_read)(self.ipc, buffer.as_mut_ptr().cast(), buffer.len()) };
             if read > 0 {
                 bytes.extend_from_slice(&buffer[..read as usize]);
                 if bytes.len() > 1024 * 1024 {
@@ -256,7 +296,9 @@ impl Drop for BareKitHost {
             let _ = self.flush_pending();
             thread::sleep(Duration::from_millis(2));
         }
-        unsafe { (self.ipc_end)(self.ipc); }
+        unsafe {
+            (self.ipc_end)(self.ipc);
+        }
 
         let (lock, wake) = &*self.exit_state;
         let exited = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -267,13 +309,19 @@ impl Drop for BareKitHost {
         // Bare Kit destruction is non-blocking. If graceful shutdown did not
         // finish, request termination and still wait for its exit callback
         // before unloading the shared library or releasing callback state.
-        unsafe { (self.worklet_destroy)(self.worklet); }
+        unsafe {
+            (self.worklet_destroy)(self.worklet);
+        }
         if !*exited || timeout.timed_out() {
             while !*exited {
-                exited = wake.wait(exited).unwrap_or_else(|poisoned| poisoned.into_inner());
+                exited = wake
+                    .wait(exited)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
             }
         }
-        unsafe { (self.ipc_destroy)(self.ipc); }
+        unsafe {
+            (self.ipc_destroy)(self.ipc);
+        }
     }
 }
 
@@ -305,7 +353,10 @@ fn load_bare_kit() -> Result<Library, String> {
         vec![PathBuf::from(path)]
     } else {
         let mut paths = Vec::new();
-        if let Some(parent) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+        if let Some(parent) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        {
             paths.extend(names.iter().map(|name| parent.join(name)));
         }
         if let Ok(cwd) = std::env::current_dir() {
@@ -319,7 +370,10 @@ fn load_bare_kit() -> Result<Library, String> {
             return Ok(library);
         }
     }
-    Err("Bare Kit 3.x shared library was not found beside the application or in BARE_KIT_LIBRARY.".into())
+    Err(
+        "Bare Kit 3.x shared library was not found beside the application or in BARE_KIT_LIBRARY."
+            .into(),
+    )
 }
 
 #[cfg(unix)]
@@ -334,8 +388,7 @@ fn load_bare_kit_library(path: &Path) -> Result<Library, String> {
 
 #[cfg(windows)]
 fn load_bare_kit_library(path: &Path) -> Result<Library, String> {
-    unsafe { Library::new(path) }
-        .map_err(|error| format!("Could not load Bare Kit: {error}"))
+    unsafe { Library::new(path) }.map_err(|error| format!("Could not load Bare Kit: {error}"))
 }
 
 fn platform_storage_dir() -> Result<PathBuf, String> {
@@ -349,7 +402,9 @@ fn platform_storage_dir() -> Result<PathBuf, String> {
     {
         let root = std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+            .or_else(|| {
+                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
+            })
             .ok_or_else(|| "Could not determine the Linux user data directory.".to_string())?;
         Ok(root.join("tomchat").join("pear"))
     }

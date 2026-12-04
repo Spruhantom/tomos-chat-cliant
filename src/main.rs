@@ -1,25 +1,25 @@
 mod contact_card;
 mod contact_store;
+mod pear_crypto;
+mod pear_host;
 mod pear_identity;
 mod pear_ipc;
 mod pear_protocol;
-mod pear_crypto;
-mod pear_host;
 mod peer;
 mod peer_chat;
 mod qr;
 
 use adw::prelude::*;
 use gtk::glib;
+use pear_host::BareKitHost;
 use pear_identity::PearTransportIdentity;
 use pear_protocol::{EncryptedMessage, TrustedPeer, WorkerCommand};
-use pear_host::BareKitHost;
+use ring::rand::SecureRandom;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use ring::rand::SecureRandom;
 use tomchat_noise::identity::NoiseIdentity;
 use zeroize::Zeroize;
 
@@ -604,7 +604,9 @@ fn build_contacts(app: &adw::Application) {
             remove_status.set_text("Select a trusted Pear contact to remove.");
             return;
         };
-        let removed_transport_key = contact.pear_transport_public_key.map(|key| hex_encode_bytes(&key));
+        let removed_transport_key = contact
+            .pear_transport_public_key
+            .map(|key| hex_encode_bytes(&key));
         match remove_store.remove(&contact.fingerprint) {
             Ok(updated) => {
                 *remove_contacts.borrow_mut() = updated;
@@ -613,8 +615,12 @@ fn build_contacts(app: &adw::Application) {
                         worker_for_remove.borrow_mut().as_mut(),
                         removed_transport_key,
                     ) {
-                        if let Err(error) = worker.send(&WorkerCommand::UntrustPeer { transport_key }) {
-                            remove_status.set_text(&format!("Contact removed locally, but Pear worker update failed: {error}"));
+                        if let Err(error) =
+                            worker.send(&WorkerCommand::UntrustPeer { transport_key })
+                        {
+                            remove_status.set_text(&format!(
+                                "Contact removed locally, but Pear worker update failed: {error}"
+                            ));
                             return;
                         }
                     }
@@ -760,7 +766,9 @@ fn build_contacts(app: &adw::Application) {
     let send_input_for_clear = send_input.clone();
     let send_message_action = Rc::new(move |message: String| {
         if !send_configured.get() {
-            send_status.set_text("Pear messaging is not ready. Create or load this device's Pear identity first.");
+            send_status.set_text(
+                "Pear messaging is not ready. Create or load this device's Pear identity first.",
+            );
             return;
         }
         let Some(contact) = selected_contact(&send_picker, &send_contacts.borrow()) else {
@@ -849,47 +857,76 @@ fn build_contacts(app: &adw::Application) {
                                     ready.set(true);
                                     worker_status.set_text("Pear/Bare worker ready; waiting for a local Pear identity.");
                                 }
-                                pear_protocol::WorkerEvent::IdentityConfigured { trusted_peer_count } => {
+                                pear_protocol::WorkerEvent::IdentityConfigured {
+                                    trusted_peer_count,
+                                } => {
                                     configured.set(true);
                                     send_button.set_sensitive(true);
                                     worker_status.set_text(&format!("Pear identity configured; {trusted_peer_count} trusted contacts provisioned."));
                                 }
                                 pear_protocol::WorkerEvent::MessageStored { .. } => {
-                                    worker_status.set_text("Encrypted message stored in the local Pear feed.");
+                                    worker_status.set_text(
+                                        "Encrypted message stored in the local Pear feed.",
+                                    );
                                 }
-                                pear_protocol::WorkerEvent::MessageListResult { transport_key, messages, has_more, .. } => {
+                                pear_protocol::WorkerEvent::MessageListResult {
+                                    transport_key,
+                                    messages,
+                                    has_more,
+                                    ..
+                                } => {
                                     if has_more {
                                         worker_status.set_text("Showing the most recent Pear history slice; older-history pagination is still to come.");
                                     }
-                                    let contact = trusted_contacts.borrow().iter().find(|contact| {
-                                        contact.pear_transport_public_key
-                                            .map(|key| hex_encode_bytes(&key) == transport_key)
-                                            .unwrap_or(false)
-                                    }).cloned();
-                                    let Some(contact) = contact else { continue; };
-                                    let Some(remote_key) = contact.pear_transport_public_key else { continue; };
+                                    let contact = trusted_contacts
+                                        .borrow()
+                                        .iter()
+                                        .find(|contact| {
+                                            contact
+                                                .pear_transport_public_key
+                                                .map(|key| hex_encode_bytes(&key) == transport_key)
+                                                .unwrap_or(false)
+                                        })
+                                        .cloned();
+                                    let Some(contact) = contact else {
+                                        continue;
+                                    };
+                                    let Some(remote_key) = contact.pear_transport_public_key else {
+                                        continue;
+                                    };
                                     let identity_guard = identity.borrow();
-                                    let Some(local_identity) = identity_guard.as_ref() else { continue; };
+                                    let Some(local_identity) = identity_guard.as_ref() else {
+                                        continue;
+                                    };
                                     let material = match local_identity.derive(&remote_key) {
                                         Ok(material) => material,
                                         Err(error) => {
-                                            worker_status.set_text(&format!("Could not derive Pear history key: {error}"));
+                                            worker_status.set_text(&format!(
+                                                "Could not derive Pear history key: {error}"
+                                            ));
                                             continue;
                                         }
                                     };
                                     let signing_guard = local_signing.borrow();
-                                    let local_fingerprint = signing_guard.as_ref().map(|signing| signing.fingerprint()).unwrap_or_default();
-                                    let local_transport = hex_encode_bytes(local_identity.public_key());
+                                    let local_fingerprint = signing_guard
+                                        .as_ref()
+                                        .map(|signing| signing.fingerprint())
+                                        .unwrap_or_default();
+                                    let local_transport =
+                                        hex_encode_bytes(local_identity.public_key());
                                     for message in messages {
                                         if !seen_messages.borrow_mut().insert(message.id.clone()) {
                                             continue;
                                         }
-                                        let expected_fingerprint = if message.writer_transport_key == local_transport {
-                                            if local_fingerprint.is_empty() { continue; }
-                                            local_fingerprint.as_str()
-                                        } else {
-                                            contact.fingerprint.as_str()
-                                        };
+                                        let expected_fingerprint =
+                                            if message.writer_transport_key == local_transport {
+                                                if local_fingerprint.is_empty() {
+                                                    continue;
+                                                }
+                                                local_fingerprint.as_str()
+                                            } else {
+                                                contact.fingerprint.as_str()
+                                            };
                                         if message.sender_fingerprint != expected_fingerprint {
                                             worker_status.set_text("A replicated message did not match the trusted sender fingerprint; it was not displayed.");
                                             continue;
@@ -915,7 +952,8 @@ fn build_contacts(app: &adw::Application) {
                                 }
                                 pear_protocol::WorkerEvent::BackendError { message }
                                 | pear_protocol::WorkerEvent::BackendFatal { message } => {
-                                    worker_status.set_text(&format!("Pear worker error: {message}"));
+                                    worker_status
+                                        .set_text(&format!("Pear worker error: {message}"));
                                 }
                                 other => worker_status.set_text(&format!("Pear worker: {other:?}")),
                             }
@@ -934,11 +972,14 @@ fn build_contacts(app: &adw::Application) {
                                 config_sent.set(true);
                                 worker_status.set_text("Pear identity and verified contacts sent to the worker; waiting for confirmation…");
                             }
-                            Err(error) => worker_status.set_text(&format!("Could not configure Pear worker: {error}")),
+                            Err(error) => worker_status
+                                .set_text(&format!("Could not configure Pear worker: {error}")),
                         }
                     }
                 }
-                if configured.get() && last_history_poll.borrow().elapsed() >= Duration::from_secs(1) {
+                if configured.get()
+                    && last_history_poll.borrow().elapsed() >= Duration::from_secs(1)
+                {
                     *last_history_poll.borrow_mut() = Instant::now();
                     if let Some(contact) = selected_contact(&picker, &trusted_contacts.borrow()) {
                         if let Some(remote_key) = contact.pear_transport_public_key {
@@ -949,7 +990,9 @@ fn build_contacts(app: &adw::Application) {
                                         request_id,
                                     };
                                     if let Err(error) = host.send(&command) {
-                                        worker_status.set_text(&format!("Could not refresh Pear message history: {error}"));
+                                        worker_status.set_text(&format!(
+                                            "Could not refresh Pear message history: {error}"
+                                        ));
                                     }
                                 }
                                 Err(error) => worker_status.set_text(&error),
@@ -960,7 +1003,9 @@ fn build_contacts(app: &adw::Application) {
                 glib::ControlFlow::Continue
             });
         }
-        Err(error) => status.set_text(&format!("Pear worker unavailable: {error}. The native contact UI remains available.")),
+        Err(error) => status.set_text(&format!(
+            "Pear worker unavailable: {error}. The native contact UI remains available."
+        )),
     }
 
     window.present();
@@ -973,9 +1018,11 @@ fn send_pear_message(
     contact: &contact_card::ContactCard,
     plaintext: &str,
 ) -> Result<String, String> {
-    let remote_key = contact.pear_transport_public_key
+    let remote_key = contact
+        .pear_transport_public_key
         .ok_or_else(|| "Selected contact has no signed Pear transport key.".to_string())?;
-    let material = identity.derive(&remote_key)
+    let material = identity
+        .derive(&remote_key)
         .map_err(|error| format!("Could not derive Pear conversation key: {error}"))?;
     let id = new_message_id()?;
     let created_at = SystemTime::now()
@@ -1011,8 +1058,14 @@ fn new_message_id() -> Result<String, String> {
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let raw = hex_encode_bytes(&bytes);
-    Ok(format!("{}-{}-{}-{}-{}",
-        &raw[0..8], &raw[8..12], &raw[12..16], &raw[16..20], &raw[20..32]))
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &raw[0..8],
+        &raw[8..12],
+        &raw[12..16],
+        &raw[16..20],
+        &raw[20..32]
+    ))
 }
 
 fn configure_pear_worker(
@@ -1027,7 +1080,10 @@ fn configure_pear_worker(
             continue;
         };
         let material = identity.derive(&remote_key).map_err(|error| {
-            format!("Could not derive Pear conversation key for {}: {error}", contact.display_name)
+            format!(
+                "Could not derive Pear conversation key for {}: {error}",
+                contact.display_name
+            )
         })?;
         trusted_peers.push(TrustedPeer {
             transport_key: hex_encode_bytes(&remote_key),
@@ -1043,7 +1099,12 @@ fn configure_pear_worker(
     };
     let send_result = host.send(&command);
     secret_key.zeroize();
-    if let WorkerCommand::ConfigureIdentity { secret_key, trusted_peers, .. } = &mut command {
+    if let WorkerCommand::ConfigureIdentity {
+        secret_key,
+        trusted_peers,
+        ..
+    } = &mut command
+    {
         secret_key.zeroize();
         for peer in trusted_peers {
             peer.conversation_key.zeroize();
@@ -1061,10 +1122,11 @@ fn trust_pear_contact(
     identity: &PearTransportIdentity,
     contact: &contact_card::ContactCard,
 ) -> Result<(), String> {
-    let remote_key = contact.pear_transport_public_key.ok_or_else(|| {
-        "This contact has no signed Pear transport key.".to_string()
-    })?;
-    let material = identity.derive(&remote_key)
+    let remote_key = contact
+        .pear_transport_public_key
+        .ok_or_else(|| "This contact has no signed Pear transport key.".to_string())?;
+    let material = identity
+        .derive(&remote_key)
         .map_err(|error| format!("Could not derive trusted conversation key: {error}"))?;
     let peer = TrustedPeer {
         transport_key: hex_encode_bytes(&remote_key),
@@ -1131,10 +1193,7 @@ fn contact_label(contact: &contact_card::ContactCard) -> String {
 
 fn populate_contact_picker(picker: &gtk::ComboBoxText, contacts: &[contact_card::ContactCard]) {
     picker.remove_all();
-    for contact in contacts
-        .iter()
-        .filter(|card| card.is_pear_compatible())
-    {
+    for contact in contacts.iter().filter(|card| card.is_pear_compatible()) {
         picker.append_text(&contact_label(contact));
     }
     if !contacts
@@ -1154,9 +1213,7 @@ fn selected_contact(
     let selected = picker.active_text()?.to_string();
     contacts
         .iter()
-        .find(|card| {
-            card.is_pear_compatible() && contact_label(card) == selected
-        })
+        .find(|card| card.is_pear_compatible() && contact_label(card) == selected)
         .cloned()
 }
 
