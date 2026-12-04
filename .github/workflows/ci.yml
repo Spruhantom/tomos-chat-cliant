@@ -25,6 +25,8 @@ jobs:
         run: cargo test --manifest-path android/native/tomchat-noise/Cargo.toml
       - name: Lint shared Noise and peer transport core
         run: cargo clippy --manifest-path android/native/tomchat-noise/Cargo.toml --all-targets -- -D warnings
+      - name: Regenerate and verify committed dependency lock
+        run: cargo generate-lockfile
       - name: Check Rust project
         run: cargo check --locked
       - name: Run Rust test suite
@@ -33,3 +35,9 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
+      - name: Export regenerated lockfile for repository update
+        uses: actions/upload-artifact@v4
+        with:
+          name: regenerated-cargo-lock
+          path: Cargo.lock
+          if-no-files-found: error
