@@ -1038,6 +1038,8 @@ fn build_contacts(app: &adw::Application) {
                                 }
                                 pear_protocol::WorkerEvent::BackendError { message }
                                 | pear_protocol::WorkerEvent::BackendFatal { message } => {
+                                    history_loading.set(false);
+                                    older_button.set_sensitive(history_has_more.get());
                                     worker_status
                                         .set_text(&format!("Pear worker error: {message}"));
                                 }
