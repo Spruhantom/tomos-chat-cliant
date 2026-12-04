@@ -386,6 +386,7 @@ impl ContactCard {
         Ok(card)
     }
 
+    #[cfg(test)]
     pub fn is_noise_compatible(&self) -> bool {
         self.noise_static_public_key.is_some() && self.verify().is_ok()
     }
