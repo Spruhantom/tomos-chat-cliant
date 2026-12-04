@@ -279,7 +279,7 @@ async function handle (message) {
         throw new Error('Invalid message history request ID')
       }
       if (message.cursor !== null && message.cursor !== undefined &&
-          (typeof message.cursor !== 'string' || !/^history:\\d{16}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(message.cursor))) {
+          (typeof message.cursor !== 'string' || !/^history:\d{16}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(message.cursor))) {
         throw new Error('Invalid message history cursor')
       }
       const conversation = await ensureConversation(transportKey)
