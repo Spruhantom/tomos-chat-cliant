@@ -70,14 +70,8 @@ impl fmt::Debug for WorkerCommand {
                 .field("secret_key", &"[REDACTED]")
                 .field("trusted_peer_count", &trusted_peers.len())
                 .finish(),
-            Self::JoinSwarm { topic } => formatter
-                .debug_tuple("JoinSwarm")
-                .field(topic)
-                .finish(),
-            Self::TrustPeer(peer) => formatter
-                .debug_tuple("TrustPeer")
-                .field(peer)
-                .finish(),
+            Self::JoinSwarm { topic } => formatter.debug_tuple("JoinSwarm").field(topic).finish(),
+            Self::TrustPeer(peer) => formatter.debug_tuple("TrustPeer").field(peer).finish(),
             Self::UntrustPeer { transport_key } => formatter
                 .debug_struct("UntrustPeer")
                 .field("transport_key", transport_key)
