@@ -43,6 +43,7 @@ pub enum WorkerCommand {
     ListMessages {
         transport_key: String,
         request_id: String,
+        cursor: Option<String>,
     },
     Close,
 }
@@ -189,12 +190,16 @@ impl WorkerCommand {
             Self::ListMessages {
                 transport_key,
                 request_id,
+                cursor,
             } => {
                 validate_key(transport_key, "Peer key")?;
                 validate_uuid(request_id, "History request ID")?;
+                if let Some(cursor) = cursor {
+                    validate_history_cursor(cursor)?;
+                }
                 (
                     "message:list",
-                    json!({ "transportKey": transport_key, "requestId": request_id }),
+                    json!({ "transportKey": transport_key, "requestId": request_id, "cursor": cursor }),
                 )
             }
             Self::Close => ("backend:close", json!({})),
@@ -270,6 +275,10 @@ pub enum WorkerEvent {
         request_id: String,
         messages: Vec<StoredMessage>,
         #[serde(default)]
+        cursor: Option<String>,
+        #[serde(rename = "nextCursor", default)]
+        next_cursor: Option<String>,
+        #[serde(default)]
         has_more: bool,
     },
     #[serde(rename = "backend:error")]
@@ -329,6 +338,22 @@ fn validate_uuid(value: &str, label: &str) -> Result<(), String> {
         return Err(format!("{label} must be a UUID"));
     }
     Ok(())
+}
+
+fn validate_history_cursor(value: &str) -> Result<(), String> {
+    let Some((prefix, message_id)) = value.strip_prefix("history:") else {
+        return Err("History cursor has an invalid prefix".into());
+    };
+    let Some((timestamp, id)) = prefix.split_once(':') else {
+        return Err("History cursor is malformed".into());
+    };
+    if timestamp.len() != 16 || !timestamp.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err("History cursor timestamp is invalid".into());
+    }
+    if id != message_id {
+        return Err("History cursor message ID is invalid".into());
+    }
+    validate_uuid(id, "History cursor message ID")
 }
 
 fn validate_fingerprint(value: &str) -> Result<(), String> {
