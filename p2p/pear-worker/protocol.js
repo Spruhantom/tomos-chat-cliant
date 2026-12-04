@@ -16,7 +16,7 @@ function historyIndexKey (createdAt, id) {
 function validateHistoryCursor (cursor) {
   if (cursor === null || cursor === undefined) return
   const match = typeof cursor === 'string'
-    ? /^history:(\\d{16}):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(cursor)
+    ? /^history:(\d{16}):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(cursor)
     : null
   if (!match || !Number.isSafeInteger(Number(match[1]))) throw new Error('Invalid message history cursor')
 }
