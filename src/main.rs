@@ -804,19 +804,26 @@ fn build_contacts(app: &adw::Application) {
                 return;
             }
         };
-        let result = older_worker.borrow_mut().as_mut().ok_or_else(|| "Pear worker is unavailable.".to_string())
-            .and_then(|host| host.send(&WorkerCommand::ListMessages {
-                transport_key: hex_encode_bytes(&remote_key),
-                request_id,
-                cursor: Some(cursor),
-            }));
+        let result = older_worker
+            .borrow_mut()
+            .as_mut()
+            .ok_or_else(|| "Pear worker is unavailable.".to_string())
+            .and_then(|host| {
+                host.send(&WorkerCommand::ListMessages {
+                    transport_key: hex_encode_bytes(&remote_key),
+                    request_id,
+                    cursor: Some(cursor),
+                })
+            });
         match result {
             Ok(()) => {
                 older_loading.set(true);
                 older_button.set_sensitive(false);
                 older_status.set_text("Loading older encrypted messages from your peer feeds…");
             }
-            Err(error) => older_status.set_text(&format!("Could not request older Pear history: {error}")),
+            Err(error) => {
+                older_status.set_text(&format!("Could not request older Pear history: {error}"))
+            }
         }
     });
 
@@ -948,9 +955,11 @@ fn build_contacts(app: &adw::Application) {
                                     has_more,
                                     ..
                                 } => {
-                                    let contact = selected_contact(&picker, &trusted_contacts.borrow());
+                                    let contact =
+                                        selected_contact(&picker, &trusted_contacts.borrow());
                                     let Some(contact) = contact.filter(|contact| {
-                                        contact.pear_transport_public_key
+                                        contact
+                                            .pear_transport_public_key
                                             .map(|key| hex_encode_bytes(&key) == transport_key)
                                             .unwrap_or(false)
                                     }) else {
@@ -965,7 +974,8 @@ fn build_contacts(app: &adw::Application) {
                                             *history_cursor.borrow_mut() = next_cursor;
                                         }
                                         history_has_more.set(has_more);
-                                        older_button.set_sensitive(has_more && !history_loading.get());
+                                        older_button
+                                            .set_sensitive(has_more && !history_loading.get());
                                     }
                                     let Some(remote_key) = contact.pear_transport_public_key else {
                                         continue;
@@ -1027,7 +1037,9 @@ fn build_contacts(app: &adw::Application) {
                                         }
                                     }
                                     if older_page {
-                                        for (sender, plaintext) in decoded_messages.into_iter().rev() {
+                                        for (sender, plaintext) in
+                                            decoded_messages.into_iter().rev()
+                                        {
                                             prepend_chat_line(&history_view, &sender, &plaintext);
                                         }
                                     } else {
