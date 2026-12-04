@@ -106,6 +106,11 @@ impl FrameDecoder {
         }
         Ok(messages)
     }
+
+    #[cfg(test)]
+    pub fn has_pending_data(&self) -> bool {
+        !self.pending.is_empty()
+    }
 }
 
 impl Default for FrameDecoder {
