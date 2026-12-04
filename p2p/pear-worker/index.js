@@ -300,7 +300,7 @@ async function handle (message) {
         requestId: message.requestId,
         cursor: message.cursor || null,
         nextCursor,
-        messages: result,
+        messages,
         hasMore
       })
       return
