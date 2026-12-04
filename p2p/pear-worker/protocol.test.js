@@ -65,7 +65,7 @@ test('validates exclusive history cursors and rejects malformed values', () => {
   assert.doesNotThrow(() => validateHistoryCursor(cursor))
   assert.doesNotThrow(() => validateHistoryCursor(null))
   assert.throws(() => validateHistoryCursor('history:not-a-cursor'))
-  assert.throws(() => validateHistoryCursor(historyIndexKey(Number.MAX_SAFE_INTEGER + 1, '123e4567-e89b-12d3-a456-426614174000')))
+  assert.throws(() => validateHistoryCursor('history:9007199254740992:123e4567-e89b-12d3-a456-426614174000'))
 })
 
 test('merges both feeds, removes duplicate IDs and returns a stable older-page cursor', () => {
