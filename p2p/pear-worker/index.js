@@ -280,8 +280,12 @@ async function handle (message) {
         [conversation.localBee, localPublicKey.toString('hex')],
         [conversation.remoteBee, transportKey]
       ]) {
-        const options = { gt: HISTORY_INDEX_PREFIX, reverse: true, limit: HISTORY_PAGE_SIZE + 1 }
-        if (message.cursor) options.lt = message.cursor
+        const options = {
+          gt: HISTORY_INDEX_PREFIX,
+          lt: message.cursor || 'history;',
+          reverse: true,
+          limit: HISTORY_PAGE_SIZE + 1
+        }
         const entries = []
         for await (const entry of bee.createReadStream(options)) entries.push(entry)
         sources.push({ writerTransportKey, entries })
