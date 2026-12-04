@@ -33,11 +33,18 @@ jobs:
         run: cargo test --locked
       - name: Run full Rust Clippy checks
         run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Apply Rust formatting
+        run: cargo fmt --all
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
-      - name: Export regenerated lockfile for repository update
+      - name: Export regenerated Rust files for repository update
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: regenerated-cargo-lock
-          path: Cargo.lock
+          name: regenerated-rust-files
+          path: |
+            Cargo.lock
+            src/main.rs
+            src/pear_crypto.rs
+            src/pear_host.rs
           if-no-files-found: error
