@@ -27,7 +27,6 @@ type WorkletExitCallback = unsafe extern "C" fn(c_int, *mut c_void);
 type WorkletOnExit = unsafe extern "C" fn(*mut c_void, Option<WorkletExitCallback>, *mut c_void) -> c_int;
 
 const IPC_WOULD_BLOCK: c_int = -1;
-const IPC_ERROR: c_int = -2;
 const MAX_READ_BYTES: usize = 64 * 1024;
 const MAX_PENDING_WRITE_BYTES: usize = 1024 * 1024;
 
@@ -344,7 +343,7 @@ fn platform_storage_dir() -> Result<PathBuf, String> {
     {
         let root = std::env::var_os("LOCALAPPDATA")
             .ok_or_else(|| "Windows LOCALAPPDATA is unavailable.".to_string())?;
-        return Ok(PathBuf::from(root).join("TomChat").join("Pear"));
+        Ok(PathBuf::from(root).join("TomChat").join("Pear"))
     }
     #[cfg(target_os = "linux")]
     {
@@ -352,7 +351,7 @@ fn platform_storage_dir() -> Result<PathBuf, String> {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
             .ok_or_else(|| "Could not determine the Linux user data directory.".to_string())?;
-        return Ok(root.join("tomchat").join("pear"));
+        Ok(root.join("tomchat").join("pear"))
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
