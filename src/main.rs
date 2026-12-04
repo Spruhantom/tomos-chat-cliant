@@ -575,15 +575,15 @@ fn build_contacts(app: &adw::Application) {
                 if worker_config_sent_for_import.get()
                     && parsed_card.pear_transport_public_key.is_some()
                 {
-                        if let (Some(worker), Some(local)) = (
-                            worker_for_import.borrow_mut().as_mut(),
-                            pear_for_import.borrow().as_ref(),
-                        ) {
-                            if let Err(error) = trust_pear_contact(worker, local, &parsed_card) {
-                                status_for_import.set_text(&format!("Contact saved, but Pear worker trust update failed: {error}"));
-                                return;
-                            }
+                    if let (Some(worker), Some(local)) = (
+                        worker_for_import.borrow_mut().as_mut(),
+                        pear_for_import.borrow().as_ref(),
+                    ) {
+                        if let Err(error) = trust_pear_contact(worker, local, &parsed_card) {
+                            status_for_import.set_text(&format!("Contact saved, but Pear worker trust update failed: {error}"));
+                            return;
                         }
+                    }
                 }
                 buffer.set_text("");
                 confirm_for_import.set_active(false);
