@@ -197,6 +197,21 @@ fn build_contacts(app: &adw::Application) {
     message_row.append(&message_input);
     message_row.append(&send);
 
+    let reset_history_cursor = pear_history_cursor.clone();
+    let reset_history_has_more = pear_history_has_more.clone();
+    let reset_history_loading = pear_history_loading_older.clone();
+    let reset_history_button = load_older_messages.clone();
+    let reset_history_view = chat_view.clone();
+    let reset_seen_messages = seen_pear_messages.clone();
+    contact_picker.connect_changed(move |_| {
+        *reset_history_cursor.borrow_mut() = None;
+        reset_history_has_more.set(false);
+        reset_history_loading.set(false);
+        reset_history_button.set_sensitive(false);
+        reset_history_view.buffer().set_text("");
+        reset_seen_messages.borrow_mut().clear();
+    });
+
     let contacts_page = gtk::Box::new(gtk::Orientation::Vertical, 14);
     contacts_page.set_margin_top(24);
     contacts_page.set_margin_bottom(24);
@@ -933,6 +948,14 @@ fn build_contacts(app: &adw::Application) {
                                     has_more,
                                     ..
                                 } => {
+                                    let contact = selected_contact(&picker, &trusted_contacts.borrow());
+                                    let Some(contact) = contact.filter(|contact| {
+                                        contact.pear_transport_public_key
+                                            .map(|key| hex_encode_bytes(&key) == transport_key)
+                                            .unwrap_or(false)
+                                    }) else {
+                                        continue;
+                                    };
                                     let older_page = cursor.is_some();
                                     if older_page {
                                         history_loading.set(false);
@@ -944,19 +967,6 @@ fn build_contacts(app: &adw::Application) {
                                         history_has_more.set(has_more);
                                         older_button.set_sensitive(has_more && !history_loading.get());
                                     }
-                                    let contact = trusted_contacts
-                                        .borrow()
-                                        .iter()
-                                        .find(|contact| {
-                                            contact
-                                                .pear_transport_public_key
-                                                .map(|key| hex_encode_bytes(&key) == transport_key)
-                                                .unwrap_or(false)
-                                        })
-                                        .cloned();
-                                    let Some(contact) = contact else {
-                                        continue;
-                                    };
                                     let Some(remote_key) = contact.pear_transport_public_key else {
                                         continue;
                                     };
