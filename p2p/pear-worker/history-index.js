@@ -20,7 +20,8 @@ async function ensureHistoryIndex (bee, batchSize = 256) {
   for await (const entry of bee.createReadStream({ lt: HISTORY_INDEX_PREFIX })) {
     if (!LEGACY_MESSAGE_ID.test(entry.key)) continue
     const record = entry.value
-    if (!record || typeof record.id !== 'string' ||
+    if (!record || typeof record.id !== 'string' || !LEGACY_MESSAGE_ID.test(record.id) ||
+        record.id.toLowerCase() !== entry.key.toLowerCase() ||
         !Number.isSafeInteger(record.createdAt) || record.createdAt < 0) continue
 
     const key = HISTORY_INDEX_PREFIX + String(record.createdAt).padStart(16, '0') + ':' + record.id
