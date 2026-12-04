@@ -3,6 +3,52 @@
 const MAX_FRAME_BYTES = 64 * 1024
 const PROTOCOL_VERSION = 1
 const HEADER_BYTES = 4
+const HISTORY_INDEX_PREFIX = 'history:'
+
+function historyIndexKey (createdAt, id) {
+  if (!Number.isSafeInteger(createdAt) || createdAt < 0 ||
+      typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    throw new Error('Invalid message metadata for history index')
+  }
+  return HISTORY_INDEX_PREFIX + String(createdAt).padStart(16, '0') + ':' + id
+}
+
+function validateHistoryCursor (cursor) {
+  if (cursor === null || cursor === undefined) return
+  const match = typeof cursor === 'string'
+    ? /^history:(\\d{16}):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(cursor)
+    : null
+  if (!match || !Number.isSafeInteger(Number(match[1]))) throw new Error('Invalid message history cursor')
+}
+
+function paginateHistoryEntries (sources, pageSize = 40, maxBytes = 48 * 1024) {
+  const byId = new Map()
+  let sourceHasMore = false
+  for (const source of sources) {
+    if (source.entries.length > pageSize) sourceHasMore = true
+    for (const entry of source.entries) {
+      const record = entry.value
+      if (record && typeof record.id === 'string' && !byId.has(record.id)) {
+        byId.set(record.id, { ...record, writerTransportKey: source.writerTransportKey, sortKey: entry.key })
+      }
+    }
+  }
+
+  const ordered = [...byId.values()].sort((a, b) => b.sortKey.localeCompare(a.sortKey))
+  const newestFirst = []
+  let responseBytes = 0
+  for (const entry of ordered) {
+    if (newestFirst.length >= pageSize) break
+    const { sortKey, ...wireEntry } = entry
+    const entryBytes = Buffer.byteLength(JSON.stringify(wireEntry))
+    if (responseBytes + entryBytes > maxBytes) break
+    newestFirst.push({ ...wireEntry, sortKey })
+    responseBytes += entryBytes
+  }
+  const nextCursor = newestFirst.length ? newestFirst[newestFirst.length - 1].sortKey : null
+  const messages = newestFirst.reverse().map(({ sortKey, ...entry }) => entry)
+  return { messages, nextCursor, hasMore: sourceHasMore || ordered.length > messages.length }
+}
 
 function parseMessage (buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0 || buffer.length > MAX_FRAME_BYTES) {
@@ -65,4 +111,4 @@ class FrameDecoder {
   }
 }
 
-module.exports = { FrameDecoder, HEADER_BYTES, MAX_FRAME_BYTES, PROTOCOL_VERSION, frame, parseFrame, parseMessage }
+module.exports = { FrameDecoder, HEADER_BYTES, HISTORY_INDEX_PREFIX, MAX_FRAME_BYTES, PROTOCOL_VERSION, frame, historyIndexKey, paginateHistoryEntries, parseFrame, parseMessage, validateHistoryCursor }
