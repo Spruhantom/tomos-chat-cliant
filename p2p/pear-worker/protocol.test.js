@@ -99,6 +99,23 @@ test('history pagination handles exact page boundaries and empty pages', () => {
   assert.equal(empty.hasMore, false)
 })
 
+test('deduplicates equivalent replicated records regardless of JSON property order', () => {
+  const id = '00000000-0000-4000-8000-000000000098'
+  const first = historyRecord(10, id)
+  const reordered = {
+    createdAt: 10,
+    senderFingerprint: 'fingerprint',
+    ciphertext: 'AQID',
+    id
+  }
+  const page = paginateHistoryEntries([
+    { writerTransportKey: 'local', entries: [{ key: historyIndexKey(10, id), value: first }] },
+    { writerTransportKey: 'remote', entries: [{ key: historyIndexKey(10, id), value: reordered }] }
+  ])
+  assert.equal(page.messages.length, 1)
+  assert.equal(page.messages[0].writerTransportKey, 'local')
+})
+
 test('rejects conflicting copies of an immutable message ID', () => {
   const id = '00000000-0000-4000-8000-000000000099'
   const first = historyRecord(10, id)
