@@ -54,11 +54,6 @@ function paginateHistoryEntries (sources, pageSize = 40, maxBytes = 48 * 1024) {
           JSON.stringify(existingRecord) !== JSON.stringify(candidateRecord)) {
         throw new Error('Conflicting history entries share message ID ' + record.id)
       }
-      // Prefer the local writer deterministically when both feeds contain the
-      // exact same immutable record.
-      if (existingWriter !== source.writerTransportKey && source.isLocal) {
-        byId.set(record.id, candidate)
-      }
     }
   }
 
