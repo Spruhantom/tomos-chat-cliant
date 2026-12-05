@@ -21,6 +21,15 @@ function validateHistoryCursor (cursor) {
   if (!match || !Number.isSafeInteger(Number(match[1]))) throw new Error('Invalid message history cursor')
 }
 
+function sameHistoryRecord (left, right) {
+  // Compare the persisted message schema, not JSON serialisation order.
+  // Replicas may decode equivalent JSON objects with different key order.
+  return left.id === right.id &&
+    left.ciphertext === right.ciphertext &&
+    left.senderFingerprint === right.senderFingerprint &&
+    left.createdAt === right.createdAt
+}
+
 function paginateHistoryEntries (sources, pageSize = 40, maxBytes = 48 * 1024) {
   if (!Number.isSafeInteger(pageSize) || pageSize < 1 ||
       !Number.isSafeInteger(maxBytes) || maxBytes < 1) {
@@ -51,7 +60,7 @@ function paginateHistoryEntries (sources, pageSize = 40, maxBytes = 48 * 1024) {
       const { sortKey: existingKey, writerTransportKey: existingWriter, ...existingRecord } = existing
       const { sortKey: candidateKey, writerTransportKey: candidateWriter, ...candidateRecord } = candidate
       if (existingKey !== candidateKey ||
-          JSON.stringify(existingRecord) !== JSON.stringify(candidateRecord)) {
+          !sameHistoryRecord(existingRecord, candidateRecord)) {
         throw new Error('Conflicting history entries share message ID ' + record.id)
       }
     }
