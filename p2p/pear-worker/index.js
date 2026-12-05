@@ -148,9 +148,16 @@ function configureIdentity (message) {
       return
     }
 
+    let connectionClosed = false
     connection.on('close', () => {
-      if (activeConnections.get(transportKey) === connection) activeConnections.delete(transportKey)
-      emit('peer:closed', { transportKey })
+      connectionClosed = true
+      const wasActive = activeConnections.get(transportKey) === connection
+      if (wasActive) activeConnections.delete(transportKey)
+      // Ignore late close events from superseded sockets: they must not make
+      // the UI report a peer offline while its replacement is connected.
+      if (wasActive || !activeConnections.has(transportKey)) {
+        emit('peer:closed', { transportKey })
+      }
     })
 
     try {
@@ -159,7 +166,13 @@ function configureIdentity (message) {
         connection.destroy(new Error('TomChat contact trust was revoked during connection setup'))
         return
       }
+      // The socket may close while the conversation store is opening. Do not
+      // publish a connection that is already dead.
+      if (connectionClosed || connection.destroyed) return
+
+      const previous = activeConnections.get(transportKey)
       activeConnections.set(transportKey, connection)
+      if (previous && previous !== connection) previous.destroy()
       connection.on('error', (error) => emit('peer:error', {
         transportKey,
         message: error.message
