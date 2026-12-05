@@ -98,3 +98,26 @@ test('history pagination handles exact page boundaries and empty pages', () => {
   assert.equal(empty.nextCursor, null)
   assert.equal(empty.hasMore, false)
 })
+
+test('rejects conflicting copies of an immutable message ID', () => {
+  const id = '00000000-0000-4000-8000-000000000099'
+  const first = historyRecord(10, id)
+  const conflicting = { ...first, createdAt: 11 }
+  assert.throws(() => paginateHistoryEntries([
+    { writerTransportKey: 'local', entries: [{ key: historyIndexKey(10, id), value: first }] },
+    { writerTransportKey: 'remote', entries: [{ key: historyIndexKey(11, id), value: conflicting }] }
+  ]), /Conflicting history entries share message ID/)
+})
+
+test('rejects a single history entry larger than the response budget instead of returning a stuck cursor', () => {
+  const record = { ...historyRecord(1, '00000000-0000-4000-8000-000000000010'), ciphertext: 'A'.repeat(128) }
+  assert.throws(() => paginateHistoryEntries([{
+    writerTransportKey: 'local',
+    entries: [{ key: historyIndexKey(record.createdAt, record.id), value: record }]
+  }], 40, 64), /single history entry exceeds the response byte budget/)
+})
+
+test('validates pagination limits', () => {
+  assert.throws(() => paginateHistoryEntries([], 0), /limits must be positive/)
+  assert.throws(() => paginateHistoryEntries([], 40, 0), /limits must be positive/)
+})
