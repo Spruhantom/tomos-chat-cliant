@@ -244,6 +244,16 @@ async function handle (message) {
         senderFingerprint: message.senderFingerprint,
         createdAt: message.createdAt
       }
+      const existing = await conversation.localBee.get(record.id)
+      if (existing) {
+        if (JSON.stringify(existing.value) !== JSON.stringify(record)) {
+          throw new Error('Message IDs are immutable and cannot be reused with different content')
+        }
+        // Retrying an identical append is safe and must not create another
+        // history index entry or change the original message timestamp.
+        emit('message:stored', { transportKey, id: record.id })
+        return
+      }
       const batch = conversation.localBee.batch()
       batch.put(record.id, record)
       batch.put(historyIndexKey(record.createdAt, record.id), record)

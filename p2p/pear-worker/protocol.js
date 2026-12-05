@@ -22,14 +22,37 @@ function validateHistoryCursor (cursor) {
 }
 
 function paginateHistoryEntries (sources, pageSize = 40, maxBytes = 48 * 1024) {
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1 ||
+      !Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    throw new Error('History pagination limits must be positive safe integers')
+  }
+
   const byId = new Map()
   let sourceHasMore = false
   for (const source of sources) {
     if (source.entries.length > pageSize) sourceHasMore = true
     for (const entry of source.entries) {
       const record = entry.value
-      if (record && typeof record.id === 'string' && !byId.has(record.id)) {
-        byId.set(record.id, { ...record, writerTransportKey: source.writerTransportKey, sortKey: entry.key })
+      if (!record || typeof record.id !== 'string') continue
+      const candidate = {
+        ...record,
+        writerTransportKey: source.writerTransportKey,
+        sortKey: entry.key
+      }
+      const existing = byId.get(record.id)
+      if (!existing) {
+        byId.set(record.id, candidate)
+        continue
+      }
+
+      // A message ID is immutable. Seeing it under a different index key or
+      // with different content means the replicated history is inconsistent;
+      // silently choosing one copy can make the cursor repeat or skip records.
+      const { sortKey: existingKey, writerTransportKey: existingWriter, ...existingRecord } = existing
+      const { sortKey: candidateKey, writerTransportKey: candidateWriter, ...candidateRecord } = candidate
+      if (existingKey !== candidateKey ||
+          JSON.stringify(existingRecord) !== JSON.stringify(candidateRecord)) {
+        throw new Error('Conflicting history entries share message ID ' + record.id)
       }
     }
   }
@@ -41,6 +64,9 @@ function paginateHistoryEntries (sources, pageSize = 40, maxBytes = 48 * 1024) {
     if (newestFirst.length >= pageSize) break
     const { sortKey, ...wireEntry } = entry
     const entryBytes = Buffer.byteLength(JSON.stringify(wireEntry))
+    if (entryBytes > maxBytes && newestFirst.length === 0) {
+      throw new Error('A single history entry exceeds the response byte budget')
+    }
     if (responseBytes + entryBytes > maxBytes) break
     newestFirst.push({ ...wireEntry, sortKey })
     responseBytes += entryBytes
